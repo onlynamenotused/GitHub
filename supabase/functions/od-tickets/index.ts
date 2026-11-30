@@ -5,6 +5,7 @@
 // Ops (reached only through fbw.call(), which holds the bridge key; media_chunk stays in the "freshbooks" bridge):
 //   ticket_folder {ref, customer, label, folderId?}  -> {folderId, folderUrl, name, customerFolder}
 //   ticket_copy   {folderId, name, html}             -> {itemId, webUrl}
+//   ticket_folder_rename {folderId, ref, label}      -> folder renamed to "<num>-<label>" (machine corrected on the ticket)
 //   media_start   {ticket, name, size, folderId?}    -> {upload, folderId, folderUrl}
 //   media_folder_link {ticket, folderId?}            -> view-only share link of the folder
 //   media_delete  {itemId}                           -> recycle bin (only items in Client Folders or the old media folder)
@@ -116,6 +117,17 @@ async function ticketFolder(d: any) {
   if (!f) f = await mkdir(cf.id, cleanName([num || ref, d.label].filter(Boolean).join("-"), 120));
   return { ok: true, folderId: f.id, folderUrl: f.webUrl, name: f.name, customerFolder: cf.name, customerFolderUrl: cf.webUrl };
 }
+/* Rename a ticket folder after its machine changed (wrong asset picked at creation): "<num>-<model>-<serial>-<issue>". */
+async function ticketFolderRename(d: any) {
+  const id = String(d.folderId || ""); if (!id) throw new Error("No ticket folder");
+  const num = cleanName(d.ref, 20).replace(/\D+/g, ""); if (!num) throw new Error("No ticket number");
+  const name = cleanName([num, d.label].filter(Boolean).join("-"), 120);
+  const cur = await graph(`/me/drive/items/${id}?$select=id,name,webUrl,folder`);
+  if (!cur.folder) throw new Error("Not a folder");
+  if (cur.name === name) return { ok: true, folderId: cur.id, folderUrl: cur.webUrl, name: cur.name, unchanged: true };
+  const f = await graph(`/me/drive/items/${id}`, { method: "PATCH", body: JSON.stringify({ name, "@microsoft.graph.conflictBehavior": "rename" }) });
+  return { ok: true, folderId: f.id, folderUrl: f.webUrl, name: f.name };
+}
 async function ticketCopy(d: any) {
   const id = String(d.folderId || ""); if (!id) throw new Error("No ticket folder");
   const name = cleanName(d.name || "Ticket.html", 120) || "Ticket.html";
@@ -216,6 +228,7 @@ Deno.serve(async (req) => {
     switch (b.op) {
       case "ticket_folder": return json(await ticketFolder(b));
       case "ticket_copy": return json(await ticketCopy(b));
+      case "ticket_folder_rename": return json(await ticketFolderRename(b));
       case "media_start": return json(await mediaStart(b));
       case "media_folder_link": return json(await mediaFolderLink(b));
       case "media_delete": return json(await mediaDelete(b));
