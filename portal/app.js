@@ -2266,7 +2266,7 @@ async function renderKits() {
 function kitFinder(d, key, onAdd) {
   const box = el("div", { class: "kit-finder", hidden: true });
   const models = () => String(Array.isArray(d.models) ? d.models.join(",") : d.models || "").split(",").map((s) => s.trim()).filter(Boolean);
-  let rows = [], msg = "";
+  let rows = [], msg = "", sq = "";
   const status = el("p", { class: "muted small kf-msg" });
   const list = el("div", { class: "kf-list" });
   const say = (m) => { msg = m; status.textContent = m; };
@@ -2288,7 +2288,15 @@ function kitFinder(d, key, onAdd) {
   const draw = () => {
     const inKit = new Set((d[key] || []).map((p) => p.pn));
     const order = (r) => (r.rank === "A" ? 0 : r.tick ? 1 : r.src.includes("Supply page") ? 2 : 3);
-    const shown = rows.slice().sort((a, b) => order(a) - order(b) || a.pn.localeCompare(b.pn));
+    // While searching: only parts that match every word (plus anything ticked), best part-number match first.
+    const t = sq.trim().toLowerCase(), words = t.split(/\s+/).filter(Boolean);
+    const hit = (r) => { const pn = r.pn.toLowerCase(), nm = String(r.name || "").toLowerCase();
+      if (!words.every((w) => (pn + " " + nm).includes(w))) return -1;
+      return pn === t ? 0 : pn.startsWith(t) ? 1 : pn.includes(t) ? 2 : nm.startsWith(t) ? 3 : 4; };
+    const shown = t
+      ? rows.filter((r) => r.tick || hit(r) >= 0).sort((a, b) => ((hit(a) < 0 ? 9 : hit(a)) - (hit(b) < 0 ? 9 : hit(b))) || a.pn.localeCompare(b.pn))
+      : rows.slice().sort((a, b) => order(a) - order(b) || a.pn.localeCompare(b.pn));
+    const hidden = rows.length - shown.length;
     list.replaceChildren(shown.length ? el("table", { class: "tbl sub kf-tbl" },
       el("thead", {}, el("tr", {}, ...["", "Part no.", "Name", "Qty", "Ex GST", "Found in"].map((h) => el("th", {}, h)))),
       el("tbody", {}, ...shown.map((r) => el("tr", { class: inKit.has(r.pn) ? "off" : "" },
@@ -2298,13 +2306,14 @@ function kitFinder(d, key, onAdd) {
           r.section ? el("div", { class: "muted small" }, r.section) : null),
         el("td", {}, el("input", { class: "field n kf-qty", type: "number", min: 1, value: r.qty, oninput: (e) => (r.qty = Math.max(1, Math.round(+e.target.value || 1))) })),
         el("td", { class: "n" }, r.ex != null ? money2(r.ex) : el("span", { class: "muted small", title: r.cost != null ? "Mimaki cost " + money2(r.cost) : "" }, r.cost != null ? "cost " + money2(r.cost) : "—")),
-        el("td", { class: "muted small" }, r.src.join(", ")))))) : el("p", { class: "muted small" }, "No parts yet. Search, or scan the parts lists."));
+        el("td", { class: "muted small" }, r.src.join(", ")))))) : el("p", { class: "muted small" }, t ? "No parts match “" + sq.trim() + "”." : "No parts yet. Search, or scan the parts lists."),
+      t && hidden > 0 ? el("p", { class: "muted small" }, hidden + " other part" + (hidden === 1 ? "" : "s") + " hidden while searching. Clear the search to see them.") : "");
   };
-  const run = async (label, fn) => { say(label); try { await fn(); await prices(); say(msg === label ? rows.length + " parts found. Tick the ones to add." : msg); } catch (e) { say((e && e.message) || "Something went wrong"); } draw(); };
+  const run = async (label, fn) => { say(label); try { await fn(); await prices(); say(msg === label ? (sq.trim() ? "Showing parts matching “" + sq.trim() + "”. Tick the ones to add." : rows.length + " parts found. Tick the ones to add.") : msg); } catch (e) { say((e && e.message) || "Something went wrong"); } draw(); };
   const tool = async (p) => { const { data, error } = await sb.rpc("staff_kit_tool", { p }); if (error) throw new Error(error.message); if (!data || data.ok === false) throw new Error((data && data.error) || "The tool didn't answer"); return data; };
   const search = el("input", { class: "field", type: "search", placeholder: "Search part no. or name, e.g. wiper, damper, SPA-0271" });
   let timer = 0;
-  search.oninput = () => { clearTimeout(timer); timer = setTimeout(() => run("Searching…", async () => {
+  search.oninput = () => { sq = search.value; draw(); clearTimeout(timer); if (!sq.trim()) { say(rows.length + " parts found. Tick the ones to add."); return; } timer = setTimeout(() => run("Searching…", async () => {
     const { data, error } = await sb.rpc("kit_part_search", { q: search.value, models: models(), lim: 60 });
     if (error) throw new Error(error.message);
     merge((data || []).map((p) => ({ pn: p.pn, name: p.name, ex: p.rrp != null && +p.rrp > 0 ? +p.rrp : null, cost: p.cost })), "Price list");
