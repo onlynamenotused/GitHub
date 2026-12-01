@@ -2316,7 +2316,9 @@ function kitFinder(d, key, onAdd) {
   search.oninput = () => { sq = search.value; draw(); clearTimeout(timer); if (!sq.trim()) { say(rows.length + " parts found. Tick the ones to add."); return; } timer = setTimeout(() => run("Searching…", async () => {
     const { data, error } = await sb.rpc("kit_part_search", { q: search.value, models: models(), lim: 60 });
     if (error) throw new Error(error.message);
-    merge((data || []).map((p) => ({ pn: p.pn, name: p.name, ex: p.rrp != null && +p.rrp > 0 ? +p.rrp : null, cost: p.cost })), "Price list");
+    const mk = (p) => ({ pn: p.pn, name: p.name, ex: p.rrp != null && +p.rrp > 0 ? +p.rrp : null, cost: p.cost });
+    merge((data || []).filter((p) => p.source !== "Warehousing").map(mk), "Price list");
+    merge((data || []).filter((p) => p.source === "Warehousing").map(mk), "Warehousing");
   }), 300); };
   const supply = el("input", { class: "field", type: "url", placeholder: "https://www.mimakiaus.com.au/product/…/supply.html", value: d.supply_url || "", oninput: (e) => (d.supply_url = e.target.value) });
   box.load = () => run("Looking up parts for " + (models().join(", ") || "this kit") + "…", async () => {
@@ -2326,7 +2328,7 @@ function kitFinder(d, key, onAdd) {
   });
   box.append(
     el("div", { class: "kf-tools" },
-      el("label", { class: "f" }, el("span", { class: "small muted" }, "Search the Mimaki price list"), search),
+      el("label", { class: "f" }, el("span", { class: "small muted" }, "Search the Mimaki price list and Warehousing parts"), search),
       el("div", { class: "kf-btns" },
         el("button", { class: "btn small", type: "button", onclick: () => run("Scanning OneDrive parts lists for " + models().join(", ") + "…", async () => {
           const f = await tool({ op: "kit_manuals", models: models() });
