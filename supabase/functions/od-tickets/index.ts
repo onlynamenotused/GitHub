@@ -6,6 +6,9 @@
 //   ticket_folder {ref, customer, label, folderId?}  -> {folderId, folderUrl, name, customerFolder}
 //   ticket_copy   {folderId, name, html}             -> {itemId, webUrl}
 //   ticket_folder_rename {folderId, ref, label}      -> folder renamed to "<num>-<label>" (machine corrected on the ticket)
+//   folder_list   {folderId}                         -> files in the ticket folder
+//   mimaki_pack   {folderId, ref, files:[{itemId, role}]} -> "<num> Mimaki files" sub folder: latest log, parameter file and
+//                 before/after nozzle prints (photos shrunk so the folder stays under 5 MB) + one zip of them, with share links
 //   media_start   {ticket, name, size, folderId?}    -> {upload, folderId, folderUrl}
 //   media_folder_link {ticket, folderId?}            -> view-only share link of the folder
 //   media_delete  {itemId}                           -> recycle bin (only items in Client Folders or the old media folder)
@@ -128,6 +131,102 @@ async function ticketFolderRename(d: any) {
   const f = await graph(`/me/drive/items/${id}`, { method: "PATCH", body: JSON.stringify({ name, "@microsoft.graph.conflictBehavior": "rename" }) });
   return { ok: true, folderId: f.id, folderUrl: f.webUrl, name: f.name };
 }
+/* Files in a ticket folder (for picking what goes in the Mimaki file pack). */
+async function folderList(d: any) {
+  const id = String(d.folderId || ""); if (!id) throw new Error("No ticket folder");
+  const out: any[] = [];
+  let url: string | null = `/me/drive/items/${id}/children?$select=id,name,size,file,folder,image,photo,createdDateTime,lastModifiedDateTime,webUrl&$top=999`;
+  while (url) { const j = await graph(url); out.push(...(j.value || [])); url = j["@odata.nextLink"] || null; }
+  return { ok: true, files: out.map((x) => ({ itemId: x.id, name: x.name, size: x.size || 0, folder: !!x.folder, mime: x.file?.mimeType || "",
+    image: !!(x.image || x.photo || /^image\//.test(x.file?.mimeType || "")), taken: x.photo?.takenDateTime || null,
+    created: x.createdDateTime, modified: x.lastModifiedDateTime, webUrl: x.webUrl })) };
+}
+
+/* Upload bytes into a folder (simple PUT up to 4 MB, otherwise an upload session in one request). Replaces a file of the same name. */
+async function putFile(parentId: string, name: string, bytes: Uint8Array, type = "application/octet-stream") {
+  const c = await token();
+  if (bytes.length <= 4 * 1024 * 1024) {
+    const r = await fetch(`${GRAPH}/me/drive/items/${parentId}:/${encodeURIComponent(name)}:/content?@microsoft.graph.conflictBehavior=replace`,
+      { method: "PUT", headers: { authorization: "Bearer " + c.access_token, "content-type": type }, body: bytes });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`OneDrive ${r.status}: ${j?.error?.message || r.statusText}`);
+    return j;
+  }
+  const s = await graph(`/me/drive/items/${parentId}:/${encodeURIComponent(name)}:/createUploadSession`, { method: "POST", body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }) });
+  const r = await fetch(s.uploadUrl, { method: "PUT", headers: { "content-length": String(bytes.length), "content-range": `bytes 0-${bytes.length - 1}/${bytes.length}` }, body: bytes });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`OneDrive upload ${r.status}: ${j?.error?.message || r.statusText}`);
+  return j;
+}
+async function getBytes(itemId: string) {
+  const c = await token();
+  const r = await fetch(`${GRAPH}/me/drive/items/${itemId}/content`, { headers: { authorization: "Bearer " + c.access_token } });
+  if (!r.ok) throw new Error("OneDrive download " + r.status);
+  return new Uint8Array(await r.arrayBuffer());
+}
+/* A resized JPEG of a photo, made by OneDrive itself (fits inside px × px, keeps the aspect ratio). */
+async function photoAt(itemId: string, px: number) {
+  const c = await token();
+  const r = await fetch(`${GRAPH}/me/drive/items/${itemId}/thumbnails/0/c${px}x${px}/content`, { headers: { authorization: "Bearer " + c.access_token } });
+  if (!r.ok) throw new Error("OneDrive couldn't resize the photo (" + r.status + ")");
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+/* Mimaki file pack: a sub folder of the ticket folder holding only the latest log file, the parameter file and the before/after
+   nozzle prints, with photos shrunk so the folder (files + the zip of them) stays under 5 MB, plus one zip of everything.
+   files: [{itemId, role: "log"|"param"|"before"|"after"}] */
+const PACK_LIMIT = 5_000_000, PACK_TARGET = 4_700_000;
+async function mimakiPack(d: any) {
+  const parent = String(d.folderId || ""); if (!parent) throw new Error("No ticket folder");
+  const num = cleanName(d.ref, 20).replace(/\D+/g, ""); if (!num) throw new Error("No ticket number");
+  const ref = "HSD-" + num;
+  const picks = (Array.isArray(d.files) ? d.files : []).filter((f: any) => f && f.itemId && ["log", "param", "before", "after"].includes(f.role)).slice(0, 12);
+  if (!picks.length) throw new Error("Pick the files for the pack first");
+  const sub = await mkdir(parent, cleanName(`${num} Mimaki files`, 120));
+  // Rebuild from scratch: clear what an earlier build left in the sub folder (to the recycle bin).
+  { const c = await token(); let url: string | null = `/me/drive/items/${sub.id}/children?$select=id&$top=999`;
+    while (url) { const j = await graph(url); for (const x of j.value || []) await fetch(`${GRAPH}/me/drive/items/${x.id}`, { method: "DELETE", headers: { authorization: "Bearer " + c.access_token } }); url = j["@odata.nextLink"] || null; } }
+  // Text/data files first (kept as they are), so the photos get whatever room is left.
+  const meta = new Map<string, any>();
+  for (const p of picks) meta.set(p.itemId, await graph(`/me/drive/items/${p.itemId}?$select=id,name,size,file,parentReference`));
+  for (const p of picks) { const m = meta.get(p.itemId); if (!String(m?.parentReference?.id || "") || m.parentReference.id !== parent) throw new Error(`${m?.name || "A file"} isn't in this ticket's folder`); }
+  const out: { name: string; bytes: Uint8Array; type: string; role: string }[] = [];
+  const used = new Set<string>();
+  const uniq = (n: string) => { let x = n, i = 2; while (used.has(x.toLowerCase())) { x = n.replace(/(\.[^.]+)?$/, ` (${i++})$1`); } used.add(x.toLowerCase()); return x; };
+  for (const p of picks.filter((x: any) => x.role === "log" || x.role === "param")) {
+    const m = meta.get(p.itemId);
+    out.push({ name: uniq(cleanName(m.name, 120)), bytes: await getBytes(p.itemId), type: m.file?.mimeType || "application/octet-stream", role: p.role });
+  }
+  const photos = picks.filter((x: any) => x.role === "before" || x.role === "after");
+  const { zipSync, deflateSync } = await import("npm:fflate@0.8.2");
+  const textRaw = out.reduce((s, f) => s + f.bytes.length, 0);
+  const textZip = out.reduce((s, f) => s + deflateSync(f.bytes, { level: 6 }).length + 120, 0);
+  const warnings: string[] = [];
+  // Folder total ≈ files + zip; photos are already compressed, so each one counts twice.
+  const room = PACK_TARGET - textRaw - textZip - 2000;
+  if (photos.length && room < photos.length * 2 * 60_000) warnings.push("The log and parameter files take up most of the 5 MB, so the photos are very small");
+  const perPhoto = photos.length ? Math.max(60_000, Math.floor(room / (photos.length * 2))) : 0;
+  const counts: Record<string, number> = { before: 0, after: 0 };
+  const total: Record<string, number> = { before: photos.filter((x: any) => x.role === "before").length, after: photos.filter((x: any) => x.role === "after").length };
+  for (const p of photos) {
+    let img: Uint8Array | null = null;
+    for (const px of [1600, 1280, 1024, 800, 640, 480]) { img = await photoAt(p.itemId, px); if (img.length <= perPhoto) break; }
+    counts[p.role]++;
+    const label = p.role === "before" ? "Before nozzle print" : "After nozzle print";
+    out.push({ name: uniq(`${ref} ${label}${total[p.role] > 1 ? " " + counts[p.role] : ""}.jpg`), bytes: img!, type: "image/jpeg", role: p.role });
+  }
+  const zipName = `${ref} Mimaki files.zip`;
+  const zip = zipSync(Object.fromEntries(out.map((f) => [f.name, [f.bytes, { level: f.type === "image/jpeg" ? 0 : 6 }]])) as any);
+  const size = out.reduce((s, f) => s + f.bytes.length, 0) + zip.length;
+  if (size >= PACK_LIMIT) warnings.push(`The pack is ${(size / 1e6).toFixed(1)} MB, over 5 MB (the log or parameter file is large)`);
+  const saved: any[] = [];
+  for (const f of out) { const j = await putFile(sub.id, f.name, f.bytes, f.type); saved.push({ name: j.name, size: j.size || f.bytes.length, role: f.role, itemId: j.id }); }
+  const z = await putFile(sub.id, zipName, zip, "application/zip");
+  const folderLink = await shareLink(sub.id), zipLink = await shareLink(z.id);
+  await sql`insert into fbw.log(op,ref,ok,detail) values ('mimaki_pack',${ref},true,${sql.json({ files: saved.length, size, warnings })})`.catch(() => {});
+  return { ok: true, folderId: sub.id, folderUrl: sub.webUrl, shareUrl: folderLink.url, shareScope: folderLink.scope, zipId: z.id, zipName: z.name,
+    zipUrl: zipLink.url, zipSize: zip.length, size, files: saved, warnings };
+}
 async function ticketCopy(d: any) {
   const id = String(d.folderId || ""); if (!id) throw new Error("No ticket folder");
   const name = cleanName(d.name || "Ticket.html", 120) || "Ticket.html";
@@ -229,6 +328,8 @@ Deno.serve(async (req) => {
       case "ticket_folder": return json(await ticketFolder(b));
       case "ticket_copy": return json(await ticketCopy(b));
       case "ticket_folder_rename": return json(await ticketFolderRename(b));
+      case "folder_list": return json(await folderList(b));
+      case "mimaki_pack": return json(await mimakiPack(b));
       case "media_start": return json(await mediaStart(b));
       case "media_folder_link": return json(await mediaFolderLink(b));
       case "media_delete": return json(await mediaDelete(b));
