@@ -1373,6 +1373,7 @@ const supName = () => (state.supervisors || []).map((s) => s.name).join(", ");
 // A vendor login (scope "invoiced") sees only the jobs invoiced to it; a supervisor (scope "fleet") sees whole customer fleets.
 const isVendorOnly = () => isSupervisor() && state.supervisors.every((s) => s.scope === "invoiced");
 const money = (n) => state.hidePrices ? "—" : "$" + (Number(n) || 0).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const moneyR = (n) => state.hidePrices ? "—" : "$" + Math.round(Number(n) || 0).toLocaleString("en-AU"); // whole dollars on report screens; exports keep cents
 const KIND_NAMES = { service: "Service visit", install: "Installation", parts: "Parts order", consumables: "Consumables order", fault: "Fault or repair", other: "Other" };
 const rep = { data: null, loading: null, f: { from: "", to: "", client: "", machine: "", q: "", tab: "jobs" } };
 
@@ -1592,7 +1593,7 @@ function drawReports() {
   const overdue = fleet.filter((m) => pmStatus(m).cls === "over").length;
   const kpis = el("div", { class: "stats" },
     ...[[jobs.length, "Jobs"], [cnt("service") + cnt("fault"), "Service visits & repairs"], [cnt("install"), "Installations"], [cnt("parts"), "Parts orders"],
-        ...(state.hidePrices ? [] : [[money(spend), "Billed ex GST"]]), [fleet.length, "Machines"], ...(state.hideSchedule ? [] : [[overdue, "PM overdue"]])]
+        ...(state.hidePrices ? [] : [[moneyR(spend), "Billed ex GST"]]), [fleet.length, "Machines"], ...(state.hideSchedule ? [] : [[overdue, "PM overdue"]])]
       .map(([n, l]) => el("div", { class: "stat" }, el("div", { class: "n" }, n), el("div", { class: "l" }, l))));
 
   const tabs = [...(state.staff ? [["desk", "Service desk overview"]] : []), ["assets", "Assets"], ["machines", "Usage by machine"], ["jobs", "Service history"], ["parts", "Parts used"], ["trends", "Trends"]];
@@ -1680,7 +1681,7 @@ function jobsReport(jobs) {
     const tr = el("tr", { class: "rrow", tabindex: 0, onclick: () => { det.hidden = !det.hidden; } },
       el("td", { "data-l": "Date" }, fmtDate(j.date)), el("td", { "data-l": "Ref" }, j.ref), el("td", { "data-l": "Customer" }, cName(j.client_id)),
       el("td", { "data-l": "Machine" }, mLabel(j.machine_id) || "—"), el("td", { "data-l": "Type" }, KIND_NAMES[j.kind] || j.kind),
-      el("td", { "data-l": "Job" }, j.title), el("td", { class: "num", "data-l": "Amount" }, j.amount ? money(j.amount) : ""));
+      el("td", { "data-l": "Job" }, j.title), el("td", { class: "num", "data-l": "Amount" }, j.amount ? moneyR(j.amount) : ""));
     return [tr, det];
   }).flat();
   return el("div", { class: "card" },
@@ -1709,7 +1710,7 @@ function partsReport(jobs) {
     list.length ? el("div", { class: "tscroll" }, el("table", { class: "tbl rtbl" },
       el("thead", {}, el("tr", {}, ...["Part", "Description", "Qty", "Times", "Spend", "Last supplied", "Customers"].map((h) => el("th", { class: ["Qty", "Times", "Spend"].includes(h) ? "num" : null }, h)))),
       el("tbody", {}, ...list.map((p) => el("tr", {}, el("td", { class: "mono", "data-l": "Part" }, p.code), el("td", { "data-l": "Description" }, p.desc), el("td", { class: "num", "data-l": "Qty" }, p.qty),
-        el("td", { class: "num", "data-l": "Times" }, p.orders), el("td", { class: "num", "data-l": "Spend" }, money(p.spend)), el("td", { "data-l": "Last" }, fmtDate(p.last)), el("td", { "data-l": "Customers" }, [...p.customers].join(", ")))))))
+        el("td", { class: "num", "data-l": "Times" }, p.orders), el("td", { class: "num", "data-l": "Spend" }, moneyR(p.spend)), el("td", { "data-l": "Last" }, fmtDate(p.last)), el("td", { "data-l": "Customers" }, [...p.customers].join(", ")))))))
       : el("p", { class: "muted small" }, "No parts in this period."));
 }
 function bars(series, fmt) {
@@ -1740,7 +1741,7 @@ function trendsReport(jobs) {
     el("div", { class: "card" }, el("div", { class: "bhead" }, el("h2", {}, "By customer"),
       dlMenu("Jobs by customer", () => [["Customer", "Jobs", "Billed ex GST"], ...[...byCust.entries()].sort((a, b) => b[1].s - a[1].s).map(([c, x]) => [c, x.n, x.s.toFixed(2)])])),
       el("table", { class: "tbl rtbl" }, el("thead", {}, el("tr", {}, el("th", {}, "Customer"), el("th", { class: "num" }, "Jobs"), el("th", { class: "num" }, "Billed ex GST"))),
-        el("tbody", {}, ...[...byCust.entries()].sort((a, b) => b[1].s - a[1].s).map(([c, x]) => el("tr", {}, el("td", {}, c), el("td", { class: "num" }, x.n), el("td", { class: "num" }, money(x.s))))))),
+        el("tbody", {}, ...[...byCust.entries()].sort((a, b) => b[1].s - a[1].s).map(([c, x]) => el("tr", {}, el("td", {}, c), el("td", { class: "num" }, x.n), el("td", { class: "num" }, moneyR(x.s))))))),
     topCodes.length ? el("div", { class: "card" }, el("h2", {}, "Recurring error codes"), el("ul", { class: "links" }, ...topCodes.map(([c, n]) => el("li", {}, el("span", { class: "kind" }, n + "×"), c)))) : null);
 }
 /* Asset register: every machine in view with its details, warranty, service plan and job count. */
@@ -1787,17 +1788,17 @@ function deskReport(jobs, fleet) {
   const fleetDue = fleet.filter((m) => ["over", "soon"].includes(pmStatus(m).cls)).sort((a, b) => String(a.pm_next_due || "").localeCompare(String(b.pm_next_due || "")));
   const warSoon = fleet.filter((m) => m.warranty_end && m.warranty_end >= today && days(today, m.warranty_end) <= 90).sort((a, b) => a.warranty_end.localeCompare(b.warranty_end));
   const kp = [[T.length, "Tickets"], [open.length, "Open now"], [open.filter((j) => age(j) > 30).length, "Open over 30 days"], [avg == null ? "—" : avg + " days", "Average time to complete"],
-    [INV.length, "Invoices"], [money(INV.reduce((s, j) => s + j.amount, 0)), "Invoiced ex GST"], [fleet.length, "Machines"], [fleetDue.length, "PM due or overdue"]];
+    [INV.length, "Invoices"], [moneyR(INV.reduce((s, j) => s + j.amount, 0)), "Invoiced ex GST"], [fleet.length, "Machines"], [fleetDue.length, "PM due or overdue"]];
   return el("div", { class: "stack" },
     el("div", { class: "stats" }, ...kp.map(([n, l]) => el("div", { class: "stat" }, el("div", { class: "n" }, n), el("div", { class: "l" }, l)))),
     el("div", { class: "rgrid" },
       mini("Tickets by status", count(T, (j) => STN[j.status] || j.status).map(([k, n]) => [k, n]), "Tickets by status.csv", ["Status", "Tickets"]),
       mini("Tickets by type", count(T, TYN).map(([k, n]) => [k, n]), "Tickets by type.csv", ["Type", "Tickets"]),
-      mini("Billed to", sum(T, (j) => j.bill_to).map(([k, v]) => [k, v.n, money(v.s)]), "Tickets by bill to.csv", ["Bill to", "Tickets", "Lines ex GST"]),
+      mini("Billed to", sum(T, (j) => j.bill_to).map(([k, v]) => [k, v.n, moneyR(v.s)]), "Tickets by bill to.csv", ["Bill to", "Tickets", "Lines ex GST"]),
       mini("How jobs came in", count(T, (j) => ({ phone: "Phone", sms: "Text", email: "Email", godaddy: "GoDaddy booking", portal: "Portal" }[j.channel] || j.channel || "Service desk")).map(([k, n]) => [k, n]), "Tickets by channel.csv", ["Came in by", "Tickets"])),
     mini("Open tickets, oldest first (" + open.length + ")", open.slice().sort((a, b) => age(b) - age(a)).map((j) => [j.ref + " · " + (j.customer || cName(j.client_id)), STN[j.status] || j.status, age(j) + " days", j.bill_to]),
       "Open tickets.csv", ["Ticket", "Status", "Age", "Bill to"]),
-    mini("Top customers by invoiced ex GST", sum(INV, (j) => cName(j.client_id)).slice(0, 25).map(([k, v]) => [k, v.n, money(v.s)]), "Invoiced by customer.csv", ["Customer", "Invoices", "Invoiced ex GST"]),
+    mini("Top customers by invoiced ex GST", sum(INV, (j) => cName(j.client_id)).slice(0, 25).map(([k, v]) => [k, v.n, moneyR(v.s)]), "Invoiced by customer.csv", ["Customer", "Invoices", "Invoiced ex GST"]),
     mini("Jobs by brand", count(jobs.filter((j) => j.machine_id), (j) => (mOf(j.machine_id) || {}).brand).map(([k, n]) => [k, n]), "Jobs by brand.csv", ["Brand", "Jobs"]),
     mini("PM due or overdue (" + fleetDue.length + ")", fleetDue.map((m) => [cName(m.client_id) + " · " + machineName(m) + (m.serial ? " · " + m.serial : ""), pmStatus(m).label, m.pm_next_due ? fmtDate(m.pm_next_due) : "—"]),
       "PM due.csv", ["Machine", "PM status", "Due"]),
@@ -1827,7 +1828,7 @@ function machineReport(jobs, fleet) {
         el("td", { "data-l": "Machine" }, el("b", {}, machineName(r.m)), el("br"), el("span", { class: "muted small" }, r.m.serial ? "SN " + r.m.serial : "")),
         el("td", { "data-l": "Customer" }, cName(r.m.client_id)), el("td", { class: "num", "data-l": "Jobs" }, r.n), el("td", { class: "num", "data-l": "Visits" }, r.visits),
         el("td", { class: "num", "data-l": "Avg gap" }, r.gap == null ? "—" : r.gap + " days"), el("td", { class: "num", "data-l": "Parts" }, r.parts),
-        el("td", { class: "num", "data-l": "Billed" }, money(r.spend)), el("td", { "data-l": "Last job" }, fmtDate(r.last)),
+        el("td", { class: "num", "data-l": "Billed" }, moneyR(r.spend)), el("td", { "data-l": "Last job" }, fmtDate(r.last)),
         el("td", { "data-l": "Service" }, r.pm.label ? el("span", { class: "pill " + r.pm.cls }, r.pm.label + (r.m.pm_next_due ? " · " + fmtDate(r.m.pm_next_due) : "")) : "—"),
         el("td", { "data-l": "Firmware / logs" }, [r.fw && "FW " + r.fw, r.files ? r.files + " file" + (r.files > 1 ? "s" : "") : "", r.lastLog && "last log " + fmtDate(r.lastLog)].filter(Boolean).join(" · ") || "—")))))),
     el("p", { class: "muted small" }, "Usage figures (print volumes, ink use, running hours) come from the machine logs we save at each service; machines show their latest firmware and log date here. " +
