@@ -10,6 +10,9 @@
 #hd-nav .hdn-brand small{font:500 12px Inter,arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#e2e2e2}
 #hd-nav .hdn-spacer{flex:1}
 #hd-nav .hdn-who{color:#b4b4b4;font-size:13px}
+#hd-nav .hdn-acct{display:flex;flex-direction:column;align-items:flex-end;line-height:1.35}
+#hd-nav .hdn-site{color:#e8b923;font-size:12px;text-decoration:none;white-space:nowrap}
+#hd-nav .hdn-site:hover{text-decoration:underline}
 #hd-nav .hdn-out{color:#f7f7f7;text-decoration:none;font:600 14px Inter,arial,sans-serif;padding:8px 14px;border:1px solid transparent;border-radius:48px}
 #hd-nav .hdn-out:hover{border-color:#e8b923}
 #hd-nav .hdn-tabs{display:flex;gap:4px;overflow-x:auto;padding-bottom:0}

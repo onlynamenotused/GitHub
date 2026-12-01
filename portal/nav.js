@@ -30,7 +30,9 @@
       '<div class="hdn-wrap hdn-bar">' +
         '<a class="hdn-brand" href="/" aria-label="Highway Service Desk"><img class="hdn-logo" src="/logo.png?v=20" alt="Highway Digital" width="600" height="104"><small>Highway Service Desk</small></a>' +
         '<span class="hdn-spacer"></span>' +
-        (f.signedIn ? '<span class="hdn-who">' + esc(f.email) + '</span><a class="hdn-out" href="/#signout">Sign out</a>' : "") +
+        '<span class="hdn-acct">' + (f.signedIn ? '<span class="hdn-who">' + esc(f.email) + '</span>' : "") +
+          '<a class="hdn-site" href="https://highwaydigital.com.au/">highwaydigital.com.au &#8599;</a></span>' +
+        (f.signedIn ? '<a class="hdn-out" href="/#signout">Sign out</a>' : "") +
       "</div>" +
       (f.signedIn
         ? '<nav class="hdn-wrap hdn-tabs" aria-label="Highway Service Desk">' +
