@@ -9,6 +9,7 @@
 //   folder_list   {folderId}                         -> files in the ticket folder
 //   mimaki_pack   {folderId, ref, files:[{itemId, role}]} -> "<num> Mimaki files" sub folder: latest log, parameter file and
 //                 before/after nozzle prints (photos shrunk so the folder stays under 5 MB) + one zip of them, with share links
+//   receipts_scan {q, limit}                         -> text of supplier invoice PDFs in OneDrive (SI*.pdf) into fbw.supplier_docs
 //   media_start   {ticket, name, size, folderId?}    -> {upload, folderId, folderUrl}
 //   media_folder_link {ticket, folderId?}            -> view-only share link of the folder
 //   media_delete  {itemId}                           -> recycle bin (only items in Client Folders or the old media folder)
@@ -227,6 +228,37 @@ async function mimakiPack(d: any) {
   return { ok: true, folderId: sub.id, folderUrl: sub.webUrl, shareUrl: folderLink.url, shareScope: folderLink.scope, zipId: z.id, zipName: z.name,
     zipUrl: zipLink.url, zipSize: zip.length, size, files: saved, warnings };
 }
+/* Supplier invoices in OneDrive (e.g. Mimaki "SI227252.pdf" in Receipts/<year>/<month>): extract each PDF's text once into
+   fbw.supplier_docs so purchased part codes can be checked against the Warehousing parts list. A few files per call (CPU limit). */
+async function receiptsScan(d: any) {
+  const q = cleanName(d.q || "SI2", 20) || "SI2";
+  const re = new RegExp(String(d.pattern || "^SI\\d{5,7}\\.pdf$"), "i");
+  const limit = Math.min(Math.max(+d.limit || 8, 1), 15);
+  const found = new Map<string, any>();
+  let url: string | null = `/me/drive/root/search(q='${encodeURIComponent(q)}')?$select=id,name,parentReference,file,lastModifiedDateTime&$top=200`;
+  while (url) { const j = await graph(url); for (const x of j.value || []) if (x.file && re.test(x.name) && !found.has(x.name.toUpperCase())) found.set(x.name.toUpperCase(), x); url = j["@odata.nextLink"] || null; }
+  const done = new Set((await sql`select upper(name) n from fbw.supplier_docs where source='onedrive' and error is null`).map((r: any) => r.n));
+  const todo = [...found.values()].filter((x) => !done.has(x.name.toUpperCase())).slice(0, limit);
+  const { extractText, getDocumentProxy } = await import("npm:unpdf@0.12.1");
+  const scanned: string[] = [], failed: string[] = [];
+  for (const x of todo) {
+    try {
+      const pdf = await getDocumentProxy(await getBytes(x.id));
+      const { text } = await extractText(pdf, { mergePages: true });
+      const t = String(text || "").replace(/\s+/g, " ").trim();
+      const m = t.match(/Invoice No:\s*\S+\s+(\d{2})\/(\d{2})\/(\d{4})/i) || t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+      const date = m ? `${m[3]}-${m[2]}-${m[1]}` : null;
+      await sql`insert into fbw.supplier_docs(name,source,item_id,path,doc_date,text,error,scanned_at) values (${x.name},'onedrive',${x.id},${x.parentReference?.path || null},${date},${t},null,now())
+        on conflict (name) do update set item_id=excluded.item_id, path=excluded.path, doc_date=excluded.doc_date, text=excluded.text, error=null, scanned_at=now()`;
+      scanned.push(x.name);
+    } catch (e) {
+      await sql`insert into fbw.supplier_docs(name,source,item_id,error) values (${x.name},'onedrive',${x.id},${String((e as Error).message || e).slice(0, 300)})
+        on conflict (name) do update set error=excluded.error, scanned_at=now()`.catch(() => {});
+      failed.push(x.name);
+    }
+  }
+  return { ok: true, total: found.size, scanned, failed, remaining: Math.max(0, found.size - done.size - scanned.length) };
+}
 async function ticketCopy(d: any) {
   const id = String(d.folderId || ""); if (!id) throw new Error("No ticket folder");
   const name = cleanName(d.name || "Ticket.html", 120) || "Ticket.html";
@@ -330,6 +362,7 @@ Deno.serve(async (req) => {
       case "ticket_folder_rename": return json(await ticketFolderRename(b));
       case "folder_list": return json(await folderList(b));
       case "mimaki_pack": return json(await mimakiPack(b));
+      case "receipts_scan": return json(await receiptsScan(b));
       case "media_start": return json(await mediaStart(b));
       case "media_folder_link": return json(await mediaFolderLink(b));
       case "media_delete": return json(await mediaDelete(b));

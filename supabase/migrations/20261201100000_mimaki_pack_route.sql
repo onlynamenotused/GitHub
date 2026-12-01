@@ -13,10 +13,10 @@ begin
   -- Emailing an estimate, the discount % and the ticket-number invoice number on a new draft run in fb-estimate-send, sharing the FreshBooks connection.
   if req->>'op' in ('estimate_send','doc_discount','doc_number') then u := replace(u, '/functions/v1/freshbooks', '/functions/v1/fb-estimate-send'); end if;
   -- Ticket folders, ticket copies and photo uploads go to the customer's OneDrive client folder (od-tickets).
-  if req->>'op' in ('ticket_folder','ticket_copy','media_start','media_folder_link','media_delete','estimate_file','ticket_folder_rename','folder_list','mimaki_pack') then
+  if req->>'op' in ('ticket_folder','ticket_copy','media_start','media_folder_link','media_delete','estimate_file','ticket_folder_rename','folder_list','mimaki_pack','receipts_scan') then
     u := replace(u, '/functions/v1/freshbooks', '/functions/v1/od-tickets');
   end if;
-  perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS', case when req->>'op'='mimaki_pack' then '140000' else '45000' end);
+  perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS', case when req->>'op' in ('mimaki_pack','receipts_scan') then '140000' else '45000' end);
   select * into r from extensions.http((
     'POST', u || '/api',
     array[extensions.http_header('x-hsd-key', key)],
