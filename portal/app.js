@@ -1373,7 +1373,7 @@ const supName = () => (state.supervisors || []).map((s) => s.name).join(", ");
 // A vendor login (scope "invoiced") sees only the jobs invoiced to it; a supervisor (scope "fleet") sees whole customer fleets.
 const isVendorOnly = () => isSupervisor() && state.supervisors.every((s) => s.scope === "invoiced");
 const money = (n) => state.hidePrices ? "—" : "$" + (Number(n) || 0).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const moneyR = (n) => state.hidePrices ? "—" : "$" + Math.round(Number(n) || 0).toLocaleString("en-AU"); // whole dollars on report screens; exports keep cents
+const moneyR = (n) => state.hidePrices ? "—" : "$" + Math.trunc(Number(n) || 0).toLocaleString("en-AU"); // whole dollars (cents dropped) on report screens; exports keep cents
 const KIND_NAMES = { service: "Service visit", install: "Installation", parts: "Parts order", consumables: "Consumables order", fault: "Fault or repair", other: "Other" };
 const rep = { data: null, loading: null, f: { from: "", to: "", client: "", machine: "", q: "", tab: "jobs" } };
 
