@@ -2385,7 +2385,12 @@ function kitCard(k, nMachines) {
       el("table", { class: "tbl sub kit-parts" },
         el("thead", {}, el("tr", {}, ...["Part no.", "Name", "Qty", "Ex GST each", "Note", ""].map((h) => el("th", {}, h)))),
         el("tbody", {}, ...(d[key] || []).map((p, i) => el("tr", {},
-          el("td", {}, el("input", { class: "field", value: p.pn || "", oninput: (e) => (p.pn = e.target.value.trim()) })),
+          el("td", {}, el("input", { class: "field", value: p.pn || "", oninput: (e) => (p.pn = e.target.value.trim()),
+            // Typed a part number with no price yet: fill the price (and name) from the Mimaki price list, or Warehousing.
+            onchange: async () => { if (!p.pn || (p.ex != null && p.ex !== "")) return;
+              const { data } = await sb.rpc("kit_part_search", { q: p.pn, models: [], lim: 1 });
+              const hit = (data || [])[0]; if (!hit || String(hit.pn).toUpperCase() !== p.pn.toUpperCase()) return;
+              if (hit.rrp != null && +hit.rrp > 0) p.ex = +hit.rrp; if (!p.name && hit.name) p.name = hit.name; draw(); recalc(); } })),
           el("td", {}, el("input", { class: "field", value: p.name || "", oninput: (e) => (p.name = e.target.value) })),
           el("td", {}, el("input", { class: "field n", type: "number", min: 1, value: p.qty ?? 1, oninput: (e) => { p.qty = Math.max(1, Math.round(+e.target.value || 1)); recalc(); } })),
           el("td", {}, el("input", { class: "field n" + (p.ex == null || p.ex === "" ? " need" : ""), type: "number", step: "0.01", min: 0, value: p.ex ?? "", placeholder: "price",
