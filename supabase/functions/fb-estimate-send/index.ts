@@ -118,13 +118,69 @@ async function docNumber(d: any) {
   throw new Error(last || "FreshBooks didn't take the number");
 }
 
+/* Set the rate of a FreshBooks item/service, found by its exact name (e.g. "Professional Services").
+   Only the unit cost changes; name, description and taxes stay as they are. */
+async function itemRate(d: any) {
+  const name = String(d.name || "").trim(); const rate = Math.round((+d.rate || 0) * 100) / 100;
+  if (!name || !(rate > 0)) throw new Error("Need an item name and a rate above zero");
+  const c = await token();
+  const h = { "content-type": "application/json", "Api-Version": "alpha", authorization: "Bearer " + c.access_token };
+  // FreshBooks ignores a name search on items, so read the catalogue page by page and match the exact name.
+  const items: any[] = [];
+  for (let page = 1; page <= 30; page++) {
+    const s = await fetch(`${FB_API}/accounting/account/${c.account_id}/items/items?per_page=100&page=${page}`, { headers: h });
+    const res = (await s.json().catch(() => ({})))?.response?.result || {};
+    for (const x of res.items || []) if (String(x.name || "").trim().toLowerCase() === name.toLowerCase() && !x.vis_state) items.push(x);
+    if (!res.pages || page >= res.pages) break;
+  }
+  if (!items.length) return await serviceRate(c, h, name, rate);   // "Professional Services" etc. are FreshBooks services, not items
+  if (items.length !== 1) throw new Error(`${items.length} FreshBooks items are called "${name}"`);
+  const it = items[0], was = it.unit_cost?.amount ?? null;
+  const r = await fetch(`${FB_API}/accounting/account/${c.account_id}/items/items/${it.id}`, {
+    method: "PUT", headers: h, body: JSON.stringify({ item: { unit_cost: { amount: rate.toFixed(2), code: it.unit_cost?.code || "AUD" } } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const errs = j?.response?.errors || j?.errors; throw new Error(`FreshBooks ${r.status}: ` + (Array.isArray(errs) ? errs.map((e: any) => e.message || e.errno).join("; ") : (j.message || r.statusText))); }
+  const x = j?.response?.result?.item || {};
+  await sql`insert into fbw.log(op,ref,ok,fb_id,detail) values ('item_rate',${name},true,${String(it.id)},${sql.json({ was, now: x.unit_cost?.amount ?? rate })})`;
+  return { ok: true, id: String(it.id), name: x.name || name, was, rate: x.unit_cost?.amount ?? String(rate) };
+}
+
+/* FreshBooks services (item_type "service", e.g. Professional Services) keep their hourly rate on the service,
+   under the business id (not the accounting account id). */
+async function serviceRate(c: any, h: Record<string, string>, name: string, rate: number) {
+  const me = await (await fetch(`${FB_API}/auth/api/v1/users/me`, { headers: h })).json().catch(() => ({}));
+  const bm = (me?.response?.business_memberships || []).find((m: any) => m?.business?.account_id === c.account_id) || (me?.response?.business_memberships || [])[0];
+  const bid = bm?.business?.id; if (!bid) throw new Error("Couldn't find the FreshBooks business");
+  const svc: any[] = []; let seen = 0, keys = "";
+  for (let page = 1; page <= 20; page++) {
+    const raw = await (await fetch(`${FB_API}/comments/business/${bid}/services?per_page=100&page=${page}`, { headers: h })).json().catch(() => ({}));
+    const res = raw?.result || raw || {}, list = Object.values(res.services || {}) as any[], pages = res.meta?.pages || res.pages || raw?.meta?.pages;
+    seen += list.length; if (page === 1) keys = Object.keys(raw || {}).join(",");
+    for (const x of list) if (String(x.name || "").trim().toLowerCase() === name.toLowerCase() && !x.vis_state) svc.push(x);
+    if (!pages || page >= pages) break;
+  }
+  if (svc.length !== 1) throw new Error(svc.length ? `${svc.length} FreshBooks services are called "${name}"` : `No FreshBooks item or service called "${name}" (${seen} services checked; ${keys})`);
+  const sid = svc[0].id, url = `${FB_API}/comments/business/${bid}/service/${sid}/rate`;
+  const cur = await (await fetch(url, { headers: h })).json().catch(() => ({}));
+  const was = (cur?.result || cur)?.service_rate?.rate ?? null;
+  const body = JSON.stringify({ service_rate: { rate: rate.toFixed(2) } });
+  let r = await fetch(url, { method: was == null ? "POST" : "PUT", headers: h, body });
+  if (!r.ok && was != null) r = await fetch(url, { method: "POST", headers: h, body });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`FreshBooks ${r.status}: ` + (j?.message || JSON.stringify(j?.errors || j).slice(0, 200)));
+  const now = (j?.result || j)?.service_rate?.rate ?? rate.toFixed(2);
+  await sql`insert into fbw.log(op,ref,ok,fb_id,detail) values ('item_rate',${name},true,${"service:" + sid},${sql.json({ was, now })})`;
+  return { ok: true, id: String(sid), kind: "service", name: svc[0].name, was, rate: now };
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
   const [k] = await sql`select v from fbw.settings where k='bridge_key'`;
   if (!k || req.headers.get("x-hsd-key") !== k.v) return json({ ok: false, error: "forbidden" }, 403);
   const b = await req.json().catch(() => ({}));
-  if (b.op !== "estimate_send" && b.op !== "doc_discount" && b.op !== "doc_number") return json({ ok: false, error: "unknown op" }, 400);
-  try { return json(b.op === "doc_discount" ? await docDiscount(b) : b.op === "doc_number" ? await docNumber(b) : await sendEstimate(b)); }
+  if (!["estimate_send", "doc_discount", "doc_number", "item_rate"].includes(b.op)) return json({ ok: false, error: "unknown op" }, 400);
+  try { return json(b.op === "doc_discount" ? await docDiscount(b) : b.op === "doc_number" ? await docNumber(b) : b.op === "item_rate" ? await itemRate(b) : await sendEstimate(b)); }
   catch (e) {
     const msg = (e as Error).message || String(e);
     await sql`insert into fbw.log(op,ref,ok,detail) values (${b.op},${b.ref || null},false,${sql.json({ error: msg })})`.catch(() => {});
