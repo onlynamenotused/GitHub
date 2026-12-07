@@ -175,13 +175,16 @@ async function photoAt(itemId: string, px: number) {
 
 /* Mimaki file pack: a sub folder of the ticket folder holding only the latest log file, the parameter file and the before/after
    nozzle prints, with photos shrunk so the folder (files + the zip of them) stays under 5 MB, plus one zip of everything.
-   files: [{itemId, role: "log"|"param"|"before"|"after"}] */
+   files: [{itemId, role}]: documents "log" | "param" | "file" (kept as they are); photos "before" | "after" | "error" | "fault" | "serial" | "photo"
+   (shrunk to fit). */
+const PACK_DOC_ROLES = ["log", "param", "file"];
+const PACK_PHOTO_LABEL: Record<string, string> = { before: "Before nozzle print", after: "After nozzle print", error: "Error screen", fault: "Fault photo", serial: "Serial plate", photo: "Photo" };
 const PACK_LIMIT = 5_000_000, PACK_TARGET = 4_700_000;
 async function mimakiPack(d: any) {
   const parent = String(d.folderId || ""); if (!parent) throw new Error("No ticket folder");
   const num = cleanName(d.ref, 20).replace(/\D+/g, ""); if (!num) throw new Error("No ticket number");
   const ref = "HSD-" + num;
-  const picks = (Array.isArray(d.files) ? d.files : []).filter((f: any) => f && f.itemId && ["log", "param", "before", "after"].includes(f.role)).slice(0, 12);
+  const picks = (Array.isArray(d.files) ? d.files : []).filter((f: any) => f && f.itemId && (PACK_DOC_ROLES.includes(f.role) || Object.hasOwn(PACK_PHOTO_LABEL, f.role))).slice(0, 20);
   if (!picks.length) throw new Error("Pick the files for the pack first");
   const sub = await mkdir(parent, cleanName(`${num} Mimaki files`, 120));
   // Rebuild from scratch: clear what an earlier build left in the sub folder (to the recycle bin).
@@ -194,26 +197,26 @@ async function mimakiPack(d: any) {
   const out: { name: string; bytes: Uint8Array; type: string; role: string }[] = [];
   const used = new Set<string>();
   const uniq = (n: string) => { let x = n, i = 2; while (used.has(x.toLowerCase())) { x = n.replace(/(\.[^.]+)?$/, ` (${i++})$1`); } used.add(x.toLowerCase()); return x; };
-  for (const p of picks.filter((x: any) => x.role === "log" || x.role === "param")) {
+  for (const p of picks.filter((x: any) => PACK_DOC_ROLES.includes(x.role))) {
     const m = meta.get(p.itemId);
     out.push({ name: uniq(cleanName(m.name, 120)), bytes: await getBytes(p.itemId), type: m.file?.mimeType || "application/octet-stream", role: p.role });
   }
-  const photos = picks.filter((x: any) => x.role === "before" || x.role === "after");
+  const photos = picks.filter((x: any) => Object.hasOwn(PACK_PHOTO_LABEL, x.role));
   const { zipSync, deflateSync } = await import("npm:fflate@0.8.2");
   const textRaw = out.reduce((s, f) => s + f.bytes.length, 0);
   const textZip = out.reduce((s, f) => s + deflateSync(f.bytes, { level: 6 }).length + 120, 0);
   const warnings: string[] = [];
   // Folder total ≈ files + zip; photos are already compressed, so each one counts twice.
   const room = PACK_TARGET - textRaw - textZip - 2000;
-  if (photos.length && room < photos.length * 2 * 60_000) warnings.push("The log and parameter files take up most of the 5 MB, so the photos are very small");
+  if (photos.length && room < photos.length * 2 * 60_000) warnings.push("The log, parameter and other files take up most of the 5 MB, so the photos are very small");
   const perPhoto = photos.length ? Math.max(60_000, Math.floor(room / (photos.length * 2))) : 0;
-  const counts: Record<string, number> = { before: 0, after: 0 };
-  const total: Record<string, number> = { before: photos.filter((x: any) => x.role === "before").length, after: photos.filter((x: any) => x.role === "after").length };
+  const counts: Record<string, number> = {}, total: Record<string, number> = {};
+  for (const p of photos) { total[p.role] = (total[p.role] || 0) + 1; counts[p.role] = 0; }
   for (const p of photos) {
     let img: Uint8Array | null = null;
     for (const px of [1600, 1280, 1024, 800, 640, 480]) { img = await photoAt(p.itemId, px); if (img.length <= perPhoto) break; }
     counts[p.role]++;
-    const label = p.role === "before" ? "Before nozzle print" : "After nozzle print";
+    const label = PACK_PHOTO_LABEL[p.role];
     out.push({ name: uniq(`${ref} ${label}${total[p.role] > 1 ? " " + counts[p.role] : ""}.jpg`), bytes: img!, type: "image/jpeg", role: p.role });
   }
   const zipName = `${ref} Mimaki files.zip`;
