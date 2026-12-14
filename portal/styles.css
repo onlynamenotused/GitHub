@@ -85,7 +85,7 @@ details.kb p{margin:.6em 0}
 
 .logoimg{display:block;height:34px;width:auto}
 @media (max-width:560px){.logoimg{height:26px}.brand small{display:none}}
-.logoimg{background:#000;padding:6px 10px;border-radius:6px;box-sizing:content-box;height:44px}
+.logoimg{background:#000;padding:6px 10px;border-radius:6px;box-sizing:content-box;height:38px}
 @media (max-width:560px){.logoimg{height:32px}}
 
 /* contact page (mirrors highwaydigital.com.au/contact) */
