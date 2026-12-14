@@ -823,6 +823,26 @@ async function renderManage(c, cell) {
   ]);
   if (la.error || lm.error) { cell.replaceChildren(el("p", { class: "msg err" }, "Couldn't load this customer.")); return; }
   const note = el("span", { class: "saved" });
+  // Flute Practice: which of these logins may invite/remove flute players (off unless ticked here).
+  const emails = la.data.map((u) => String(u.email || "").toLowerCase());
+  const fa = emails.length ? await sb.from("flute_admins").select("email,can_invite").in("email", emails) : { data: [] };
+  const fluteInv = new Map((fa.data || []).map((r) => [r.email, !!r.can_invite]));
+  const fluteTick = (u) => {
+    const em = String(u.email || "").toLowerCase();
+    const box = el("input", { type: "checkbox", "aria-label": "Can invite Flute Practice players: " + em });
+    box.checked = !!fluteInv.get(em);
+    box.addEventListener("change", async () => {
+      box.disabled = true;
+      const { error } = fluteInv.has(em)
+        ? await sb.from("flute_admins").update({ can_invite: box.checked }).eq("email", em)
+        : await sb.from("flute_admins").insert({ email: em, can_invite: box.checked });
+      box.disabled = false;
+      if (error) { box.checked = !box.checked; return flash(note, "Flute invite setting not saved", false); }
+      fluteInv.set(em, box.checked);
+      flash(note, box.checked ? "Can now invite flute players" : "Flute invites turned off");
+    });
+    return el("td", {}, el("label", { title: "Lets this login invite and remove Flute Practice players" }, box));
+  };
 
   // customer name
   const nameIn = el("input", { class: "field", value: c.name, "aria-label": "Customer name" });
@@ -842,7 +862,7 @@ async function renderManage(c, cell) {
       if (error) return flash(note, "Login not removed", false);
       await refreshAfterEdit(); renderCustomers();
     } }, "Remove");
-    return el("tr", {}, el("td", {}, u.email), el("td", {}, u.full_name || ""), el("td", {}, u.role === "subcontractor" ? "Sub-contractor" : "Customer"), el("td", {}, rm));
+    return el("tr", {}, el("td", {}, u.email), el("td", {}, u.full_name || ""), el("td", {}, u.role === "subcontractor" ? "Sub-contractor" : "Customer"), fluteTick(u), el("td", {}, rm));
   });
   const em = el("input", { class: "field", type: "email", required: true, placeholder: "email@company.com.au", "aria-label": "Login email" });
   const fn = el("input", { class: "field", placeholder: "Name (optional)", "aria-label": "Login name" });
@@ -899,7 +919,7 @@ async function renderManage(c, cell) {
     nameForm, note,
     el("h3", {}, "Portal logins (" + la.data.length + ")"),
     el("p", { class: "muted small" }, "Adding a login sends nothing. The person signs in at portal.highwaydigital.com.au with this email when you tell them to."),
-    la.data.length ? el("table", { class: "tbl sub" }, el("thead", {}, el("tr", {}, el("th", {}, "Email"), el("th", {}, "Name"), el("th", {}, "Type"), el("th", {}))), el("tbody", {}, ...loginRows)) : el("p", { class: "muted small" }, "No logins yet."),
+    la.data.length ? el("table", { class: "tbl sub" }, el("thead", {}, el("tr", {}, el("th", {}, "Email"), el("th", {}, "Name"), el("th", {}, "Type"), el("th", { title: "Can invite and remove Flute Practice players" }, "Flute invites"), el("th", {}))), el("tbody", {}, ...loginRows)) : el("p", { class: "muted small" }, "No logins yet."),
     loginForm,
     el("h3", {}, "Machines (" + lm.data.length + ")"),
     lm.data.length ? el("table", { class: "tbl sub" }, el("thead", {}, el("tr", {}, el("th", {}, "Machine"), el("th", {}, "Serial"), el("th", {}, "Site"), el("th", {}, "Service"), el("th", {}))), el("tbody", {}, ...mRows)) : el("p", { class: "muted small" }, "No machines yet."),
