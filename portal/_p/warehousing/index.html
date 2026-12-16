@@ -865,9 +865,13 @@ let clients=[],clientsAt="";
 function clientAddr(c){const a=c.primary_mailing_address||c.a||{};const name=c.organization||c.display_name||[c.first_name,c.last_name].filter(Boolean).join(" ");const att=[c.first_name,c.last_name].filter(Boolean).join(" ");
   return[name,att&&att!==name&&!/^accounts?$/i.test(att)?"Attn: "+att:"",a.street,a.street2,[a.city,a.province,a.postal_code].filter(Boolean).join(" "),c.phone||c.business_phone||c.mobile_phone||c.home_phone||""].filter(x=>x&&String(x).trim()).join("\n")}
 /* Drop ship: the parts go straight to the customer. Ticking it lists every FreshBooks customer; picking one fills the address. */
+/* A PO request from a Service Desk ticket can carry the job's ship-to (e.g. an end user who isn't a FreshBooks customer). */
+function reqShipText(st){if(!st)return"";const att=st.att&&st.att!==st.name?"Attn: "+st.att:"";return[st.name,att,st.street,[st.suburb,st.state,st.postcode].filter(Boolean).join(" "),st.phone||""].filter(x=>x&&String(x).trim()).join("\n")}
+const jobShipLabel=()=>cur&&cur.ref&&cur.ref.shipTo&&cur.ref.shipTo.name?cur.ref.shipTo.name+" (job ship-to)":"";
 const isDrop=()=>!!(cur&&cur.shipName&&cur.shipName!==MBE_LABEL&&cur.shipTo!==MBE);
 function fillShipSel(){const sel=$("#shipSel");if(!sel)return;const v=cur&&isDrop()?cur.shipName:"";
-  sel.innerHTML=`<option value="">${clients.length?"Choose the customer…":"Loading customers…"}</option>`+clients.map(c=>`<option value="${esc(c.n)}" ${c.n===v?"selected":""}>${esc(c.n)}${c.a&&c.a.city?" · "+esc(c.a.city):""}</option>`).join("")+(v&&!clients.some(c=>c.n===v)?`<option value="${esc(v)}" selected>${esc(v)}</option>`:"")}
+  const jl=jobShipLabel();
+  sel.innerHTML=`<option value="">${clients.length?"Choose the customer…":"Loading customers…"}</option>`+(jl?`<option value="${esc(jl)}" ${jl===v?"selected":""}>${esc(jl)}</option>`:"")+clients.map(c=>`<option value="${esc(c.n)}" ${c.n===v?"selected":""}>${esc(c.n)}${c.a&&c.a.city?" · "+esc(c.a.city):""}</option>`).join("")+(v&&v!==jl&&!clients.some(c=>c.n===v)?`<option value="${esc(v)}" selected>${esc(v)}</option>`:"")}
 function renderDrop(){const on=$("#shipDrop").checked;$("#shipSel").style.display=on?"block":"none";$("#shipPick").style.display=on?"none":"block";if(on)fillShipSel()}
 function fillShipList(){fillShipSel();$("#shipList").innerHTML=`<option value="${esc(MBE_LABEL)}">`+clients.map(c=>`<option value="${esc(c.n)}">`).join("");$("#shipInfo").textContent=clients.length?`${clients.length} FreshBooks customers${clientsAt?" · updated "+auDate(clientsAt):""}`:"Customer list not loaded yet"}
 async function loadClients(force){
@@ -881,7 +885,7 @@ async function loadClients(force){
   }catch(e){info.textContent=mcpErr(e,"FreshBooks")}
 }
 function setShip(label){
-  if(!label||label===MBE_LABEL){cur.shipTo=MBE;cur.shipName=MBE_LABEL}else{const c=clients.find(x=>x.n===label);if(!c)return;cur.shipTo=clientAddr(c);cur.shipName=c.n}
+  if(!label||label===MBE_LABEL){cur.shipTo=MBE;cur.shipName=MBE_LABEL}else if(label===jobShipLabel()){cur.shipTo=reqShipText(cur.ref.shipTo);cur.shipName=label}else{const c=clients.find(x=>x.n===label);if(!c)return;cur.shipTo=clientAddr(c);cur.shipName=c.n}
   $("#poShip").value=cur.shipTo;$("#shipPick").value=cur.shipName;
 }
 $("#shipPick").onchange=e=>{setShip(e.target.value.trim());$("#shipDrop").checked=isDrop();renderDrop()};
@@ -1550,7 +1554,8 @@ function openOrderReq(r){
   let num=tk,n=1;while(pos.some(x=>String(x.number).toLowerCase()===num.toLowerCase())){n++;num=tk+"-"+n}
   cur.number=num;
   cur.notes=`Parts for job ${p.ticket||r.ticket||""} · Customer: ${p.customer||""}${p.model?" · "+[p.brand,p.model].filter(Boolean).join(" "):""}${p.serial?" S/N "+p.serial:""}`;
-  cur.ref={kind:"ticket",reqId:r.id,number:p.ticket||r.ticket||"",client:p.customer||"",po:p.customerPo||""};
+  cur.ref={kind:"ticket",reqId:r.id,number:p.ticket||r.ticket||"",client:p.customer||"",po:p.customerPo||"",shipTo:(p.shipTo&&(p.shipTo.street||p.shipTo.suburb))?p.shipTo:null};
+  if(cur.ref.shipTo&&p.dropShip){cur.shipTo=reqShipText(cur.ref.shipTo);cur.shipName=jobShipLabel()}
   cur.lines=(p.parts||[]).map(x=>{const q=lookup(idOf(x.code||""));return{code:x.code||"",desc:(q&&q.desc)||x.desc||"",qty:Number(x.qty)||1,price:(q&&q.cost)||Number(x.cost)||0,disc:0}});
   loadPOtoForm();show("po");window.scrollTo(0,0);
   toast(`Request #${esc(r.id)} loaded as PO ${esc(cur.number)}${v?" to "+esc(v.name):""}. Check the vendor and prices, then Save.`,5000);
