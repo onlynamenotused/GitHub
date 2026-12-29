@@ -2266,6 +2266,8 @@ function renderServiceQuote() {
       el("div", { class: "sq-tot" }, el("span", {}, SQ.onsite ? "Estimate before callout" : "Estimate"), el("b", {}, money2(t.svc + t.parts) + " + GST")),
       t.hrs ? el("div", { class: "muted small" }, "About " + t.hrs + " hours on site in total.") : null,
       el("div", { class: "muted small" }, "Prices are ex GST. Service plan members' parts discount is applied on the quote.")),
+    el("div", { class: "sq-approve" }, el("b", {}, "Your approval is needed to go ahead"),
+      "This sends you a quote, not an order. Nothing is ordered or booked until you accept the quote, from the quote email or under Estimates on My machines. Once it's accepted we order the parts and you can book the service."),
     go, msg));
 }
 async function sqSearch(e) {
@@ -2296,7 +2298,8 @@ async function sendServiceQuote(btn, msg) {
     panel.replaceChildren(...[el("div", { class: "sq-headrow" }, el("h2", {}, "Quote sent"), el("button", { class: "btn ghost", type: "button", "aria-label": "Close", onclick: closeServiceQuote }, "✕")),
       el("p", {}, "Quote " + (j.number || "") + " for " + money2(j.total) + " inc GST " + (j.sent ? "has been emailed to " + j.email + "." : "has been created. " + (j.error || ""))),
       (j.skipped || []).length ? el("p", { class: "muted small" }, "Some parts couldn't be priced online, so we'll follow up on those.") : null,
-      el("p", { class: "muted small" }, "Accept the quote from the email or from Estimates on this page, then press Book on the machine to choose a time."),
+      el("div", { class: "sq-approve" }, el("b", {}, "Next step: accept the quote"),
+        "Your order can't go ahead until you accept this quote. Open the quote email, or go to Estimates on My machines, and press Accept. Then press Book on the machine to choose a time."),
       el("button", { class: "btn primary", type: "button", onclick: closeServiceQuote }, "Done")].filter(Boolean));
   } catch (e) {
     msg.className = "msg err"; msg.textContent = e.message; btn.disabled = false;

@@ -251,6 +251,7 @@ table.billing td.act{text-align:right;white-space:nowrap}
 .movebar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;border:1px solid var(--accent);border-radius:10px;padding:10px 12px;background:var(--sunk);font-size:14px}
 .bkitem.moving{border-left:3px solid var(--accent);padding-left:8px}
 .bkitem .btn.small{align-self:flex-start}
+.sq-approve{margin:0;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;font-size:14px;line-height:1.45}.sq-approve b{display:block;margin-bottom:2px}
 .quotebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:10px 14px;border:1px solid var(--accent);border-radius:8px;font-size:14px}.quotebar[hidden]{display:none}.quotebar .qbtns{display:flex;gap:8px;flex-wrap:wrap}.quotebar .btn{text-decoration:none}
 .mhint{margin:0 0 10px;padding:10px 14px;border-left:3px solid var(--accent);background:var(--sunk);border-radius:8px;font-size:14px}
 .mcard{position:relative}
@@ -263,7 +264,7 @@ table.billing td.act{text-align:right;white-space:nowrap}
 .mcard .mquote:hover,.mcard .mquote:focus-visible{background:var(--accent);color:var(--accent-ink,#161616);outline:none}
 .sq-lock{overflow:hidden}
 .sq-layer{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;justify-content:flex-end}
-.sq-panel{width:min(620px,100%);height:100%;overflow-y:auto;background:#121214;border-left:1px solid var(--line);box-sizing:border-box;display:flex;flex-direction:column;gap:12px;
+.sq-panel{width:min(900px,100%);height:100%;overflow-y:auto;background:#121214;border-left:1px solid var(--line);box-sizing:border-box;display:flex;flex-direction:column;gap:12px;
   padding:calc(16px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) 18px}
 .sq-headrow{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .sq-headrow h2{margin:0;font:700 24px var(--display)}
@@ -273,14 +274,14 @@ table.billing td.act{text-align:right;white-space:nowrap}
 .sq-mhead{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
 .sq-mhead input,.sq-parts input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);flex:none;margin-top:2px}
 .sq-plans{display:flex;flex-wrap:wrap;gap:6px}
-.sq-plan{flex:1 1 220px;display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
+.sq-plan{flex:1 1 300px;display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
 .sq-plan.on{border-color:var(--accent);background:rgba(255,255,255,.05)}
 .sq-plan input{accent-color:var(--accent);margin-top:3px}
 .sq-warn{margin:0;padding:8px 10px;border-left:3px solid #e8b923;background:rgba(232,185,35,.12);border-radius:6px;font-size:13px}
 .sq-parts{width:100%;table-layout:fixed}
 .sq-parts th:nth-child(1),.sq-parts td:nth-child(1){width:30px}
 .sq-parts th:nth-child(3),.sq-parts td:nth-child(3){width:44px}
-.sq-parts th:nth-child(4),.sq-parts td:nth-child(4){width:96px}
+.sq-parts th:nth-child(4),.sq-parts td:nth-child(4){width:120px}
 .sq-parts td:nth-child(2){overflow-wrap:anywhere}
 .sq-parts tr.off td:nth-child(n+2){opacity:.45;text-decoration:line-through}
 .tbl .n,.sq-parts .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
