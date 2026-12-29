@@ -344,6 +344,31 @@ async function loadCatData() {
   return CAT_DATA;
 }
 const CLEAN_RX = /\b(swabs?|cleaning|cleaner|clean stick|sticks?|wipes|bemcot|maintenance liquid|maintenance kit|washing liquid|flushing liquid|cleaning liquid)\b/i;
+// Does a catalogue "fits" tag apply to this machine?
+function catFitFn(m) {
+  const brand = qnorm(m.brand), model = qnorm(m.model).replace(/plus$/, "");
+  return (f) => {
+    const raw = String(f || "");
+    if (/^all /i.test(raw)) return qnorm(raw).includes(brand.slice(0, 4));
+    if (/^confirm/i.test(raw)) return false;
+    const base = qnorm(raw.split("/")[0].replace(/ series$/i, "")).replace(/plus$/, "");
+    return base.length >= 3 && model.length >= 3 && (model.startsWith(base) || base.startsWith(model));
+  };
+}
+// Boxes / kits of replacement wipers that fit this machine (suggested with annual and 6-month services).
+function wiperBoxesFor(m, data) {
+  const fit = catFitFn(m), brand = qnorm(m.brand).slice(0, 4), out = [];
+  for (const f of data || []) {
+    if (qnorm(f.brand).slice(0, 4) !== brand) continue;
+    for (const it of f.items || []) {
+      const [pn, name, ic, ex, , fits] = it;
+      if (ex == null || !/wiper/i.test(name) || !/(box|kit|\d+ ?pcs)/i.test(name) || /assy|cleaner|slider|holder\b(?! )/i.test(name)) continue;
+      if (!(fits || []).some(fit) || out.some((x) => x.pn === pn)) continue;
+      out.push({ brand: f.brand, key: pn, pn, name, ex, fam: f.family });
+    }
+  }
+  return out;
+}
 function cleaningFor(m, data) {
   const brand = qnorm(m.brand), model = qnorm(m.model).replace(/plus$/, "");
   const fitOne = (f) => {
@@ -2624,15 +2649,24 @@ function sqSuggestions() {
   }
   return out;
 }
-const SQ_ASK = ["Cleaning swabs", "Cleaning solution / maintenance liquid", "Lint-free wipes"];
+const SQ_ASK = ["Box of replacement wipers", "Cleaning swabs", "Cleaning solution / maintenance liquid", "Lint-free wipes"];
 function sqSuggestBlock() {
   const title = el("h3", {}, "Add cleaning consumables?");
-  const intro = el("p", { class: "muted small" }, "Swabs, cleaning solution and lint-free wipes keep the print heads and caps clean between services.");
+  const intro = el("p", { class: "muted small" }, "A spare box of wipers, swabs, cleaning solution and lint-free wipes keep the print heads and caps clean between services.");
   if (state.catAccess) {
-    if (!SQ.parts) { sqLoadParts().then(() => { if (SQ.open) renderServiceQuote(); }); return el("div", { class: "sq-suggest" }, title, el("p", { class: "muted small" }, "Loading suggestions…")); }
+    if (!SQ.parts || !CAT_DATA) { Promise.all([sqLoadParts(), loadCatData()]).then(() => { if (SQ.open) renderServiceQuote(); }); return el("div", { class: "sq-suggest" }, title, el("p", { class: "muted small" }, "Loading suggestions…")); }
+    const picked = Object.keys(SQ.sel).map((id) => state.machines.find((m) => m.id === id)).filter(Boolean);
+    const inKit = new Set(picked.flatMap((m) => sqPartsOf(m.id).map((p) => p.pn)));
+    const wipers = [];
+    for (const m of picked) for (const w of wiperBoxesFor(m, CAT_DATA)) {
+      if (inKit.has(w.pn) || wipers.some((x) => x.pn === w.pn) || SQ.extras.some((x) => x.brand === w.brand && x.key === w.key)) continue;
+      wipers.push({ ...w, forName: machineName(m) });
+    }
     const list = sqSuggestions();
-    if (!list.length) return null;
+    if (!list.length && !wipers.length) return null;
     return el("div", { class: "sq-suggest" }, title, intro,
+      wipers.length ? el("div", { class: "sq-hits" }, ...wipers.map((p) => el("button", { class: "sq-hit sq-hit-wiper", type: "button", onclick: () => { SQ.extras.push({ ...p, qty: 1 }); renderServiceQuote(); } },
+        el("span", {}, el("b", {}, "Suggested: "), p.name, el("span", { class: "muted small" }, " " + [p.pn, "spare wipers for your " + p.forName].join(" · "))), el("span", { class: "small" }, money2(p.ex) + " +")))) : null,
       el("div", { class: "sq-hits" }, ...list.map((p) => el("button", { class: "sq-hit", type: "button", onclick: () => { SQ.extras.push({ ...p, qty: 1 }); renderServiceQuote(); } },
         el("span", {}, p.name, el("span", { class: "muted small" }, " " + [p.pn, p.fam].filter(Boolean).join(" · "))), el("span", { class: "small" }, money2(p.ex) + " +")))));
   }

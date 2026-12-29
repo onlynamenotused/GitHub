@@ -260,6 +260,7 @@ table.billing td.act{text-align:right;white-space:nowrap}
 .iv-win{width:min(520px,100%);max-height:100%;overflow-y:auto;background:#121214;border:1px solid var(--line);border-radius:14px;box-sizing:border-box;padding:18px;display:flex;flex-direction:column;gap:12px}.iv-win h2{margin:0;font:700 22px var(--display)}.iv-win .kv{margin:0}.iv-win .acts{display:flex;gap:8px;flex-wrap:wrap}
 .pp-limited{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;background:var(--accent);color:var(--accent-ink,#111);font-size:.75em;font-weight:700;letter-spacing:.04em;text-transform:uppercase;vertical-align:middle}
 .mprepay{margin-top:12px}
+.sq-hit-wiper{border-color:var(--accent)!important}
 .pa-card{margin:0 0 12px}.pa-card summary{cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pa-card .pa-days{width:auto;max-width:180px;padding:4px 8px}.pa-tabs{display:flex;flex-wrap:wrap;gap:6px}
 .sq-headbtns{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .sq-save{color:#7fd17f}.sq-date{max-width:320px}
