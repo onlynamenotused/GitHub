@@ -287,41 +287,62 @@ function canSetInterval(m) { return !state.staff && !state.hideSchedule && isOwn
 function intervalChip(m) {
   const can = canSetInterval(m);
   const txt = m.pm_interval_months ? "Service every " + ivText(m.pm_interval_months) : "No service interval set";
-  return el("span", { class: "ivchip" + (m.pm_interval_months ? "" : " none"), role: can ? "link" : null, tabindex: can ? 0 : null,
+  const go = (e) => { e.preventDefault(); e.stopPropagation(); openIntervalWindow(m); };
+  return el("span", { class: "ivchip" + (m.pm_interval_months ? "" : " none"), role: can ? "button" : null, tabindex: can ? 0 : null,
     title: can ? "Change how often this machine is serviced" : null,
-    onclick: can ? (e) => { e.stopPropagation(); state.focusInterval = true; location.hash = "#machine/" + encodeURIComponent(m.id); } : null,
-    onkeydown: can ? (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); state.focusInterval = true; location.hash = "#machine/" + encodeURIComponent(m.id); } } : null },
+    onclick: can ? go : null, onkeydown: can ? (e) => { if (e.key === "Enter" || e.key === " ") go(e); } : null },
     "⟳ " + txt, can ? el("span", { class: "ivedit" }, m.pm_interval_months ? "Change" : "Set") : null);
 }
+// Machine page: highlighted value + button that opens the Service interval window.
 function intervalEditor(m) {
+  return el("dd", {}, el("span", { class: "ivrow" },
+    el("span", { class: "ivchip" + (m.pm_interval_months ? "" : " none") }, "⟳ " + (m.pm_interval_months ? "Every " + ivText(m.pm_interval_months) : "Not set")),
+    el("button", { class: "btn small", type: "button", onclick: () => openIntervalWindow(m) }, m.pm_interval_months ? "Change interval" : "Set interval")));
+}
+function closeIntervalWindow() { document.body.classList.remove("sq-lock"); $("#ivLayer")?.remove(); }
+function openIntervalWindow(m) {
+  closeIntervalWindow();
   const cur = m.pm_interval_months || "";
-  const inp = el("input", { class: "field", type: "number", min: 1, max: 120, step: 1, value: cur, inputmode: "numeric", "aria-label": "Service interval in months", style: "width:90px" });
-  const msg = el("span", { class: "msg small", role: "status" });
-  const save = el("button", { class: "btn small primary", type: "button" }, "Save");
+  const inp = el("input", { class: "field", type: "number", min: 1, max: 120, step: 1, value: cur, inputmode: "numeric", "aria-label": "Service interval in months", style: "width:96px" });
+  const msg = el("p", { class: "muted small", role: "status" });
+  const save = el("button", { class: "btn primary", type: "submit" }, "Save interval");
+  const presets = el("div", { class: "ivpresets" });
   const preview = () => {
     const n = parseInt(inp.value, 10);
-    if (!n || n < 1 || n > 120) { msg.className = "msg small err"; msg.textContent = inp.value ? "Enter 1 to 120 months." : ""; save.disabled = true; return; }
+    presets.querySelectorAll("button").forEach((b) => b.classList.toggle("on", +b.dataset.n === n));
+    if (!n || n < 1 || n > 120) { msg.className = "msg small err"; msg.textContent = inp.value ? "Enter 1 to 120 months." : "Enter how many months between services."; save.disabled = true; return; }
     save.disabled = n === +cur; msg.className = "muted small";
-    msg.textContent = n === +cur ? "" : "Next service would be due " + fmtDate(addMonths(m.pm_last_done || new Date().toISOString().slice(0, 10), n));
+    const due = addMonths(m.pm_last_done || new Date().toISOString().slice(0, 10), n);
+    msg.textContent = n === +cur ? "This is the current interval." : "Next service would be due " + fmtDate(due) + (m.pm_last_done ? " (" + n + " months after the last service on " + fmtDate(m.pm_last_done) + ")." : " (" + n + " months from today).");
   };
+  presets.append(...[3, 6, 12, 18, 24].map((n) => el("button", { class: "btn small", type: "button", "data-n": n, onclick: () => { inp.value = n; preview(); } }, n === 12 ? "12 mo (annual)" : n + " mo")));
   inp.addEventListener("input", preview);
-  const presets = el("span", { class: "ivpresets" }, ...[3, 6, 12, 18, 24].map((n) => el("button", { class: "btn small" + (+cur === n ? " on" : ""), type: "button", onclick: () => { inp.value = n; preview(); } }, n + " mo")));
-  save.addEventListener("click", async () => {
+  const form = el("form", { class: "iv-win", role: "dialog", "aria-modal": "true", "aria-labelledby": "ivTitle", onsubmit: async (e) => {
+    e.preventDefault();
     const n = parseInt(inp.value, 10); save.disabled = true; msg.className = "muted small"; msg.textContent = "Saving…";
     const { data, error } = await sb.rpc("portal_set_interval", { p_machine: m.id, p_months: n });
     if (error) { msg.className = "msg small err"; msg.textContent = error.message; save.disabled = false; return; }
-    Object.assign(m, data); const x = state.machines.find((y) => y.id === m.id); if (x) Object.assign(x, data);
-    state.flash = "Service interval changed to every " + ivText(n) + ". Next service due " + fmtDate(data.pm_next_due) + ".";
-    renderMachine(m.id);
-  });
-  preview();
-  const box = el("dd", { class: "ivbox" },
-    el("div", { class: "ivrow" }, el("b", {}, m.pm_interval_months ? "Every " + ivText(m.pm_interval_months) : "Not set")),
-    el("div", { class: "ivrow" }, el("span", { class: "small" }, "Service every"), inp, el("span", { class: "small" }, "months"), save),
-    presets, msg,
-    el("div", { class: "muted small" }, "Set any interval that suits how hard the machine works. The next due date is worked out from the last service."));
-  if (state.focusInterval) { state.focusInterval = false; setTimeout(() => { box.scrollIntoView({ block: "center", behavior: "smooth" }); inp.focus(); }, 50); }
-  return box;
+    Object.assign(m, data); const x = state.machines.find((y) => y.id === m.id); if (x && x !== m) Object.assign(x, data);
+    closeIntervalWindow();
+    if (location.hash.startsWith("#machine/")) state.flash = "Service interval for " + machineName(m) + " changed to every " + ivText(n) + ". Next service due " + fmtDate(data.pm_next_due) + ".";
+    route();
+  } },
+    el("div", { class: "sq-headrow" }, el("h2", { id: "ivTitle" }, "Service interval"),
+      el("button", { class: "btn small", type: "button", "aria-label": "Close", onclick: closeIntervalWindow }, "Close")),
+    el("p", { class: "small" }, el("b", {}, machineName(m)), m.serial ? " · SN " + m.serial : ""),
+    el("dl", { class: "kv" },
+      el("dt", {}, "Current interval"), el("dd", {}, m.pm_interval_months ? "Every " + ivText(m.pm_interval_months) : "Not set"),
+      el("dt", {}, "Last service"), el("dd", {}, m.pm_last_done ? fmtDate(m.pm_last_done) : "—"),
+      el("dt", {}, "Next service due"), el("dd", {}, m.pm_next_due ? fmtDate(m.pm_next_due) : "—")),
+    el("div", { class: "ivbox" },
+      el("div", { class: "ivrow" }, el("span", {}, "Service every"), inp, el("span", {}, "months")),
+      presets, msg),
+    el("p", { class: "muted small" }, "Choose any interval that suits how hard the machine works. The next due date is worked out from the last service."),
+    el("div", { class: "acts" }, save, el("button", { class: "btn", type: "button", onclick: closeIntervalWindow }, "Cancel")));
+  const layer = el("div", { id: "ivLayer", class: "iv-layer", onclick: (e) => { if (e.target === layer) closeIntervalWindow(); } }, form);
+  document.body.append(layer); document.body.classList.add("sq-lock");
+  document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { closeIntervalWindow(); document.removeEventListener("keydown", esc); } });
+  preview(); setTimeout(() => inp.focus(), 30);
 }
 
 // ---------- parameter & log files ----------
