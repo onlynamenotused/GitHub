@@ -47,6 +47,7 @@ $("#loginForm").addEventListener("submit", async (e) => {
   const msg = $("#loginMsg");
   const btn = e.target.querySelector("button");
   btn.disabled = true; msg.className = "msg"; msg.textContent = "Sending…";
+  sb.rpc("portal_log_attempt", { p_email: email }).then(() => {}, () => {});   // portal activity: sign-in attempt
   const { error } = await sb.auth.signInWithOtp({
     email, options: { emailRedirectTo: location.origin + location.pathname }
   });
@@ -232,6 +233,9 @@ function renderMachines() {
   $("#addMachineBtn").hidden = !isCustomer();
   const xh = $("#exportHost"); if (xh && !xh.firstChild && state.machines.length) xh.append(exportMenu());
   renderOpenJobs();
+  let pa = $("#portalActivity");
+  if (state.staff) { if (!pa) { pa = el("div", { id: "portalActivity" }, portalActivityCard()); $("#stats").after(pa); } }
+  else if (pa) pa.remove();
   if (!state.machines.length) {
     box.replaceChildren(el("div", { class: "card empty" },
       ...(isCustomer() ? ["No machines on your account yet. ", el("a", { href: "#add-machine" }, "Add your first machine"), " (you can scan its serial plate), or contact "]
@@ -566,6 +570,57 @@ function lastServiceCell(m) {
       dd.replaceChildren(fmtDate(String(svc.issued).slice(0, 10)), el("span", { class: "muted small" }, " · invoice " + svc.number));
   })().catch(() => {});
   return dd;
+}
+// ---------- portal activity (staff dashboard) ----------
+let lastView = "";
+function logView(page) {
+  if (!state.user || state.staff || page === lastView) return;
+  lastView = page;
+  sb.rpc("portal_log_view", { p_page: page }).then(() => {}, () => {});
+}
+// Pages outside this app (Parts Catalogue, Knowledge Base, Vector Converter...): log the click before the browser leaves.
+document.addEventListener("click", async (e) => {
+  const a = e.target.closest && e.target.closest("a[href]");
+  if (!a || !state.user || state.staff) return;
+  const mm = (a.getAttribute("href") || "").match(/^\/(kb|catalogue|vector|flute|warehousing|radio|weather|logreview)(\/|$)/);
+  if (!mm) return;
+  try {
+    const { data } = await sb.auth.getSession(); const tok = data.session?.access_token; if (!tok) return;
+    fetch(cfg.supabaseUrl + "/rest/v1/rpc/portal_log_view", { method: "POST", keepalive: true,
+      headers: { apikey: cfg.supabaseAnonKey, authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify({ p_page: mm[1] }) }).catch(() => {});
+  } catch (x) {}
+}, true);
+const TAB_NAMES = { machines: "My machines", machine: "Machine page", book: "Book / log a job", contact: "Contact & booking", reports: "Reports", "add-machine": "Add a machine",
+  quote: "Service quote", prepay: "Prepay and Save", catalogue: "Parts Catalogue", kb: "Knowledge Base", vector: "Vector Converter", flute: "Flute", radio: "Radio", weather: "Weather", logreview: "Log Analysis", tickets: "Tickets" };
+function portalActivityCard() {
+  const box = el("div", { class: "stack" }, el("p", { class: "muted small" }, "Loading…"));
+  const sel = el("select", { class: "field pa-days", "aria-label": "Period" }, ...[[7, "Last 7 days"], [30, "Last 30 days"], [90, "Last 90 days"], [365, "Last 12 months"]].map(([v, l]) => el("option", { value: v, selected: v === 30 }, l)));
+  const load = async () => {
+    box.replaceChildren(el("p", { class: "muted small" }, "Loading…"));
+    const { data: d, error } = await sb.rpc("staff_portal_activity", { p_days: +sel.value });
+    if (error || !d) { box.replaceChildren(el("p", { class: "msg err" }, "Couldn't load portal activity.")); return; }
+    const stat = (n, l, sub) => el("div", { class: "stat" }, el("div", { class: "n" }, n), el("div", { class: "l" }, l), sub ? el("div", { class: "muted small" }, sub) : null);
+    const when = (t) => t ? new Date(t).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
+    box.replaceChildren(
+      el("div", { class: "stats" },
+        stat(d.attempt_people, "Tried to sign in", d.attempts + " link/code requests" + (d.attempt_unknown ? " · " + d.attempt_unknown + " unknown email" + (d.attempt_unknown > 1 ? "s" : "") : "")),
+        stat(d.signin_people, "Signed in", d.signins + " successful sign-ins"),
+        stat(d.accounts_signed_in_ever + " / " + d.accounts_total, "Accounts ever signed in", "all time")),
+      (d.tabs || []).length ? el("div", {}, el("h3", {}, "Tabs visited"),
+        el("div", { class: "pa-tabs" }, ...d.tabs.map((t) => el("span", { class: "pill none" }, (TAB_NAMES[t.page] || t.page) + " · " + t.views + " (" + t.people + " " + (t.people === 1 ? "person" : "people") + ")"))))
+        : el("p", { class: "muted small" }, "No tab visits recorded yet in this period."),
+      (d.people || []).length ? el("div", { class: "tscroll" }, el("table", { class: "tbl" },
+        el("thead", {}, el("tr", {}, ...["Customer", "Login", "Attempts", "Sign-ins", "Last activity", "Tabs"].map((h) => el("th", {}, h)))),
+        el("tbody", {}, ...d.people.map((p) => el("tr", {},
+          el("td", {}, p.company || (p.known ? "—" : el("span", { class: "pill soon" }, "Not a portal login"))),
+          el("td", { class: "small" }, p.email),
+          el("td", { class: "n" }, p.attempts), el("td", { class: "n" }, p.signins),
+          el("td", { class: "small" }, when(p.last)),
+          el("td", { class: "small" }, (p.tabs || []).map((t) => TAB_NAMES[t] || t).join(", ") || "—")))))) : el("p", { class: "muted small" }, "No customer activity in this period."),
+      el("p", { class: "muted small" }, "Staff logins are left out. Sign-in attempts and tab visits are recorded from " + (d.tracking_since ? new Date(d.tracking_since).toLocaleDateString("en-AU") : "now") + "; earlier sign-ins show each account's most recent one only."));
+  };
+  sel.addEventListener("change", load); load();
+  return el("details", { class: "card pa-card", open: true }, el("summary", {}, el("b", {}, "Portal activity"), " ", sel), box);
 }
 function machineHistoryCard(m) {
   const tBox = el("div", { class: "stack" }, el("p", { class: "muted small" }, "Loading…"));
@@ -2696,6 +2751,7 @@ function route() {
   // App-only logins have no machines or booking: send them to their first app.
   if (state.appsOnly && !state.staff && (state.fluteAccess || state.vectorAccess)) { location.replace(state.fluteAccess ? "/flute/" : "/vector/"); return; }
   const top = h.split("/")[0];
+  logView(top.replace(/\?.*$/, "") || "machines");
   window.HDNav?.setActive(navHost(), top === "machine" || top === "add-machine" || top.startsWith("quote") || top.startsWith("prepay") ? "machines" : top === "reports" ? "reports" : top === "kb" ? "intranet" : top === "tickets" ? "tickets" : top === "book" ? "contact" : top);
   if (h === "book" || h.startsWith("book/")) { show("view-book"); renderBook(decodeURIComponent(h.slice(5))); }
   else if (h.startsWith("machine/")) { show("view-machine"); renderMachine(decodeURIComponent(h.slice(8))); }
