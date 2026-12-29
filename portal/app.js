@@ -2314,7 +2314,10 @@ function renderServiceQuote() {
   const dateBox = pp ? el("label", { class: "f sq-date" }, el("span", {}, "Service date* (a weekday at least 3 months from today)"),
     el("input", { class: "field", type: "date", min: prepayMin(), max: prepayMax(), value: SQ.date, onchange: (e) => (SQ.date = e.target.value) })) : null;
   layer.replaceChildren(el("div", { class: "sq-panel", role: "dialog", "aria-modal": "true", "aria-label": "Service quote" },
-    el("div", { class: "sq-headrow" }, el("h2", {}, pp ? "Prepay and Save " + PREPAY_PCT + "%" : "Service quote"), el("button", { class: "btn ghost", type: "button", "aria-label": "Close", onclick: closeServiceQuote }, "✕")),
+    el("div", { class: "sq-headrow" }, el("h2", {}, pp ? "Prepay and Save " + PREPAY_PCT + "%" : "Service quote"),
+      el("span", { class: "sq-headbtns" },
+        el("button", { class: "btn primary small", type: "button", disabled: !t.n, onclick: () => { go.click(); msg.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }, pp ? "Email me the invoice" : "Email me this quote"),
+        el("button", { class: "btn ghost", type: "button", "aria-label": "Close", onclick: closeServiceQuote }, "✕"))),
     el("p", { class: "muted small" }, pp
       ? "Pay for your annual or 6-month service now, for a date at least 3 months away, and get " + PREPAY_PCT + "% off the service labour and PM parts (the callout is at the normal rate). We create a FreshBooks invoice and email it to you straight away."
       : "Each service is the labour for the job at our hourly rate plus the PM parts it needs. Tick more machines to service them on the same visit: there's one callout for the whole visit when we come to you. We create the quote and email it to you straight away."),
