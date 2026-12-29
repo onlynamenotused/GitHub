@@ -591,7 +591,13 @@ async function renderMachine(id) {
           m.warranty_end && el("dt", {}, "Warranty until"), m.warranty_end && el("dd", {}, fmtDate(m.warranty_end)),
           m.added_via === "portal" && el("dt", {}, "Added"), m.added_via === "portal" && el("dd", {}, m.desk_seen === false ? "By you, waiting for us to check" : "By you, checked by Highway Digital")
         ),
-        el("p", { style: "display:flex;gap:8px;flex-wrap:wrap" }, el("a", { class: "btn primary", href: state.staff ? cfg.bookingUrl : "#book/" + encodeURIComponent(m.id), target: state.staff ? "_blank" : null, rel: state.staff ? "noopener" : null }, "Book a service"), el("a", { class: "btn", href: mailtoFor(m) }, "Email us about this machine"))
+        el("p", { style: "display:flex;gap:8px;flex-wrap:wrap" }, el("a", { class: "btn primary", href: state.staff ? cfg.bookingUrl : "#book/" + encodeURIComponent(m.id), target: state.staff ? "_blank" : null, rel: state.staff ? "noopener" : null }, "Book a service"), el("a", { class: "btn", href: mailtoFor(m) }, "Email us about this machine")),
+        !state.staff && isOwnMachine(m) && kitFor(m) ? el("div", { class: "prepay mprepay" },
+          el("div", {}, el("b", { class: "pp-tag" }, "Prepay and Save " + PREPAY_PCT + "%"), " ", el("span", { class: "pp-limited" }, "Limited time only"),
+            el("p", {}, "Pay for this machine's service in advance, booked at least 3 months ahead, and save " + PREPAY_PCT + "% on the labour and PM parts.")),
+          el("span", { class: "qbtns" },
+            el("button", { class: "btn small primary", type: "button", onclick: () => openPrepay("annual", m.id) }, "Prepay annual service"),
+            kitFor(m).six_fee != null ? el("button", { class: "btn small", type: "button", onclick: () => openPrepay("six", m.id) }, "Prepay 6-month service") : null)) : null
       ),
       el("div", { class: "card" }, el("h2", {}, "Manuals, drivers & software"), relRes)
     ),
@@ -2309,9 +2315,9 @@ const PREPAY_PCT = 10;
 const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 function prepayMin() { const d = new Date(); d.setMonth(d.getMonth() + 3); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); return ymd(d); }
 function prepayMax() { const d = new Date(); d.setMonth(d.getMonth() + 15); return ymd(d); }
-function openPrepay(plan) {
+function openPrepay(plan, onlyId) {
   SQ.sel = {}; SQ.notice = ""; SQ.prepay = true; SQ.onsite = true; if (!SQ.date || SQ.date < prepayMin()) SQ.date = prepayMin();
-  const own = sqMachines().filter((m) => kitFor(m));
+  const own = sqMachines().filter((m) => kitFor(m) && (!onlyId || m.id === onlyId));
   if (!own.length) SQ.notice = "Prepay and Save is for machines with an annual or 6-month service kit, and none of the machines on your account has one yet. Contact us and we'll set it up.";
   const noSix = [];
   for (const m of own) { const k = kitFor(m), six = plan === "six" && k.six_fee != null; if (plan === "six" && !six) noSix.push(machineName(m)); SQ.sel[m.id] = { plan: six ? "six" : "annual", remove: new Set() }; }
