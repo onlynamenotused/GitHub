@@ -423,8 +423,10 @@ function cleaningCard(m) {
     sync();
     card.replaceChildren(
       el("div", { class: "bhead" }, el("h2", {}, "Cleaning products for this machine"), el("a", { class: "btn small", href: "/catalogue/" }, "Parts Catalogue")),
-      el("p", { class: "muted small" }, "Maintenance liquids, cleaners and swabs that suit your " + machineName(m) + ". Choose quantities and create a quote; it's emailed to you straight away and you accept it to place the order."),
+      el("p", { class: "muted small" }, "Maintenance liquids, cleaners and swabs that suit your " + machineName(m) + ". Choose quantities and create a quote; it's emailed to you straight away."),
       el("div", { class: "tscroll" }, el("table", { class: "tbl" }, el("thead", {}, el("tr", {}, el("th", {}, "Product"), el("th", { class: "n" }, "Ex GST"), el("th", {}, "Qty"))), el("tbody", {}, ...rows))),
+      el("div", { class: "sq-approve", style: "margin-top:10px" }, el("b", {}, "Your order is processed once you approve the quote"),
+        "Creating a quote doesn't place an order. Open the quote email and press Accept (or accept it under Estimates), and we'll then process and send your order."),
       el("div", { class: "acts", style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px" }, go, msg));
     card.hidden = false;
   });

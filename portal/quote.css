@@ -42,3 +42,5 @@
 .hdq-tbl td:first-child{overflow-wrap:anywhere}
 .hdq-panel table.hdq-tbl{min-width:0;width:100%}
 .hdq-panel .hdq-tbl th,.hdq-panel .hdq-tbl td{padding:8px 4px}
+
+.hdq-approve{margin:8px 0;padding:10px 12px;border:1px solid #e8b923;border-radius:8px;background:rgba(232,185,35,.12);font-size:13px;line-height:1.45}

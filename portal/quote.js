@@ -115,7 +115,8 @@
       const r = st.result;
       h += r.ok
         ? '<div class="hdq-done"><p><b>Quote ' + esc(r.number || "") + " created" + (r.sent ? " and emailed to " + esc(r.email || Q.email) : "") + ".</b></p>" +
-          (r.sent ? "<p>Check your inbox for an email from Highway Digital. You can accept the quote from that email.</p>" : "<p>" + esc(r.error || "We'll email it to you shortly.") + "</p>") +
+          '<p class="hdq-approve"><b>Next step: approve the quote.</b> Your order is processed once you accept the quote.</p>' +
+          (r.sent ? "<p>Check your inbox for an email from Highway Digital and press Accept in that email.</p>" : "<p>" + esc(r.error || "We'll email it to you shortly.") + "</p>") +
           (r.total ? '<p class="hdq-muted">Total ' + money(r.total) + " inc GST.</p>" : "") +
           (r.skipped && r.skipped.length ? '<p class="hdq-muted">Not included (we\'ll follow up): ' + esc(r.skipped.join(", ")) + ".</p>" : "") +
           '<button type="button" class="hdq-btn" data-hdq="close">Done</button></div>'
@@ -148,6 +149,7 @@
       '<div class="hdq-tot"><span>Total ex GST' + (st.fit ? " (before callout)" : "") + "</span><b>" + money(parts + labour) + "</b></div>" +
       '<div class="hdq-muted">GST is added on the quote. Prices are confirmed when the quote is created.</div></div>';
     if (st.result && !st.result.ok) h += "";
+    h += '<p class="hdq-approve"><b>Your order is processed once you approve the quote.</b> Creating the quote doesn\'t place an order: accept it from the quote email and we\'ll then process your order.</p>';
     h += '<button type="button" class="hdq-btn hdq-go" id="hdqGo"' + (st.busy ? " disabled" : "") + ">" + (st.busy ? "Creating your quote…" : "Create quote and email it to me") + "</button>" +
       '<p class="hdq-muted">Sent to ' + esc(Q.email) + ". Up to 5 quotes an hour.</p></div>";
     layer.innerHTML = h;
