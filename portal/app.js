@@ -281,6 +281,56 @@ function renderMachines() {
   }));
 }
 
+// ---------- parameter file counters (latest Mimaki parameter backup on file) ----------
+function parseParamText(text) {
+  const sec = {}; let cur = null, fw = null;
+  for (const l of String(text || "").split(/\r?\n/)) {
+    const t = l.trim(); if (!t || t.startsWith(";")) continue;
+    if (t.includes("FW Ver")) fw = t.split(/[,\t]/).pop().trim();
+    const p = t.split(/[,\t]/).map((x) => x.trim());
+    if (p.length === 1 && /^[A-Za-z][\w ]*$/.test(p[0])) { cur = p[0]; sec[cur] = sec[cur] || {}; continue; }
+    if (cur && p.length >= 3 && /^\d+$/.test(p[0])) { const n = parseInt(p[2].replace("+", ""), 10); let k = p[1], i = 2; while (k in sec[cur]) k = p[1] + "#" + i++; sec[cur][k] = isNaN(n) ? p[2] : n; }
+  }
+  const k = sec.Ink1 || {};
+  const hl = (H, L) => (typeof k[H] === "number" && typeof k[L] === "number" ? k[H] * 65536 + (k[L] & 0xffff) : undefined);
+  return { fw, clean_normal: k.ClnCntN, clean_hard: k.ClnCntH, clean_soft: k.ClnCntS, wipe_count: k.WipeCnt,
+    print_length: hl("LengthH", "LengthL"), print_area: hl("PtAreaH", "PtAreaL"), power_on_time: hl("PonTimH", "PonTimL") };
+}
+const PARAM_ROWS = [["fw", "Firmware"], ["clean_normal", "Cleanings (normal)"], ["clean_hard", "Cleanings (hard)"], ["clean_soft", "Cleanings (soft)"],
+  ["wipe_count", "Wiper count"], ["print_length", "Print length counter"], ["print_area", "Print area counter"], ["power_on_time", "Power-on time counter"]];
+function paramCountersCard(m) {
+  const card = el("div", { class: "card", style: "margin-top:14px", hidden: true });
+  const params = filesFor(m).filter((f) => f.kind !== "log")
+    .sort((a, b) => String(b.param_date || "").localeCompare(String(a.param_date || "")) || String(b.modified || "").localeCompare(String(a.modified || "")));
+  if (!params.length) return card;
+  (async () => {
+    const ids = params.slice(0, 2).map((f) => f.id);
+    const { data, error } = await sb.from("machine_files").select("id,content").in("id", ids);
+    if (error || !data) return;
+    const byId = Object.fromEntries(data.map((r) => [r.id, parseParamText(r.content)]));
+    const cur = byId[params[0].id], prev = params[1] ? byId[params[1].id] : null;
+    if (!cur || PARAM_ROWS.every(([k]) => cur[k] == null)) return;
+    const num = (v) => (typeof v === "number" ? v.toLocaleString("en-AU") : v ?? "—");
+    const rows = PARAM_ROWS.filter(([k]) => cur[k] != null).map(([k, label]) => {
+      const v = cur[k], pv = prev ? prev[k] : undefined;
+      let ch = "";
+      if (k === "fw") ch = pv && pv !== v ? "was " + pv : "";
+      else if (typeof v === "number" && typeof pv === "number") ch = v < pv ? "reset" : v === pv ? "no change" : "+" + (v - pv).toLocaleString("en-AU");
+      const extra = k === "power_on_time" && typeof v === "number" ? el("div", { class: "muted small" }, "about " + Math.round(v / 3600).toLocaleString("en-AU") + " hours") : null;
+      return el("tr", {}, el("td", {}, label), el("td", { class: "n" }, num(v), extra), el("td", { class: "n muted" }, ch));
+    });
+    card.replaceChildren(
+      el("h2", {}, "Parameter file counters"),
+      el("p", { class: "muted small" }, "From the latest parameter backup on file: " + params[0].name + (params[0].param_date ? ", saved " + fmtDate(params[0].param_date) : "") +
+        (prev ? ". Changes are since the previous backup" + (params[1].param_date ? " (" + fmtDate(params[1].param_date) + ")" : "") + "." : ".")),
+      el("div", { class: "tscroll" }, el("table", { class: "tbl" },
+        el("thead", {}, el("tr", {}, el("th", {}, "Counter"), el("th", { class: "n" }, "Value"), el("th", { class: "n" }, prev ? "Change since previous backup" : ""))),
+        el("tbody", {}, ...rows))));
+    card.hidden = false;
+  })();
+  return card;
+}
+
 // ---------- cleaning products for this machine (from the Parts Catalogue) ----------
 let CAT_DATA = null;
 async function loadCatData() {
@@ -676,6 +726,7 @@ async function renderMachine(id) {
       ),
       el("div", { class: "card" }, el("h2", {}, "Manuals, drivers & software"), relRes)
     ),
+    paramCountersCard(m),
     cleaningCard(m),
     machineHistoryCard(m),
     filesCard(m),
