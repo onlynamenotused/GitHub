@@ -245,6 +245,13 @@ function renderMachines() {
   let qb = $("#quoteBar");
   if (!qb) { qb = el("div", { id: "quoteBar", class: "quotebar" }); $("#machineHint").before(qb); }
   qb.hidden = !(canQuote() && state.machines.some(isOwnMachine));
+  let pc = $("#prepayCard");
+  if (!pc) { pc = el("div", { id: "prepayCard", class: "prepay" }); qb.after(pc); }
+  pc.hidden = !(canQuote() && state.machines.some((m) => isOwnMachine(m) && kitFor(m)));
+  if (!pc.hidden) pc.replaceChildren(
+    el("div", {}, el("b", { class: "pp-tag" }, "Prepay and Save " + PREPAY_PCT + "%"),
+      el("p", {}, "Pay for your annual or 6-month service in advance and save " + PREPAY_PCT + "% on the labour and PM parts. Book it for a date at least 3 months from today and pay the invoice now; the callout is at the normal rate.")),
+    el("span", { class: "qbtns" }, el("a", { class: "btn small primary", href: "#prepay/annual" }, "Prepay annual service"), el("a", { class: "btn small", href: "#prepay/six" }, "Prepay 6-month service")));
   if (!qb.hidden) qb.replaceChildren(
     el("span", {}, el("b", {}, "Get a service quote"), " for your machines' service and PM parts, emailed to you straight away:"),
     el("span", { class: "qbtns" }, el("a", { class: "btn small primary", href: "#quote/annual" }, "Annual service"), el("a", { class: "btn small", href: "#quote/six" }, "6-month service")));
@@ -2163,7 +2170,21 @@ const STD_LABOUR = 150; // standard hourly rate (ex GST); no PM kit: 1 hour, par
 // Kit price = hours on site x hourly rate + the kit parts (qty x ex GST). The callout is never in it: it's added once per visit, only for on-site visits.
 const kitPartsTotal = (parts) => (parts || []).reduce((s, p) => s + (p.ex == null || p.ex === "" || isNaN(+p.ex) ? 0 : Math.max(1, Math.round(+p.qty || 1)) * +p.ex), 0);
 const kitPrice = (hours, parts) => Math.round(((+hours || 0) * STD_LABOUR + kitPartsTotal(parts)) * 100) / 100;
-const SQ = { open: false, sel: {}, extras: [], parts: null, note: "", onsite: true };
+const SQ = { open: false, sel: {}, extras: [], parts: null, note: "", onsite: true, prepay: false, date: "" };
+// Prepay and Save: pay an annual / 6-month service in advance, for a weekday at least 3 months away, 10% off labour and PM parts.
+const PREPAY_PCT = 10;
+const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+function prepayMin() { const d = new Date(); d.setMonth(d.getMonth() + 3); while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); return ymd(d); }
+function prepayMax() { const d = new Date(); d.setMonth(d.getMonth() + 15); return ymd(d); }
+function openPrepay(plan) {
+  SQ.sel = {}; SQ.notice = ""; SQ.prepay = true; SQ.onsite = true; if (!SQ.date || SQ.date < prepayMin()) SQ.date = prepayMin();
+  const own = sqMachines().filter((m) => kitFor(m));
+  if (!own.length) SQ.notice = "Prepay and Save is for machines with an annual or 6-month service kit, and none of the machines on your account has one yet. Contact us and we'll set it up.";
+  const noSix = [];
+  for (const m of own) { const k = kitFor(m), six = plan === "six" && k.six_fee != null; if (plan === "six" && !six) noSix.push(machineName(m)); SQ.sel[m.id] = { plan: six ? "six" : "annual", remove: new Set() }; }
+  if (noSix.length) SQ.notice = "A 6-month service isn't offered for " + noSix.join(", ") + ", so the annual service is selected.";
+  SQ.open = true; renderServiceQuote();
+}
 function kitFor(m) { return (state.kits || {})[m.id] || null; }
 function sqMachines() { return state.machines.filter(isOwnMachine); }
 // Links: #quote/annual or #quote/six, optionally ?b=<brand>&m=<models, e.g. "JV150 · CJV300"> (from the Parts Catalogue).
@@ -2173,7 +2194,8 @@ function openQuoteFromLink(h) {
   const plan = /six/.test(path) ? "six" : "annual";
   const params = new URLSearchParams(qs || ""), fam = params.get("m") || "", brand = qnorm(params.get("b")).slice(0, 4);
   history.replaceState(null, "", location.pathname + "#machines");
-  SQ.sel = {}; SQ.notice = "";
+  if (/^prepay/.test(path)) { openPrepay(plan); return; }
+  SQ.sel = {}; SQ.notice = ""; SQ.prepay = false;
   const own = sqMachines();
   if (!canQuote() || !own.length) {
     SQ.notice = state.staff ? "Service quotes are for customer logins: customers press Quote me on their machines." : "There are no machines on your account to quote yet. Add a machine first, or contact us for a quote.";
@@ -2204,6 +2226,7 @@ function sqPartsOf(mid) {
   return (s.plan === "six" ? k.six_parts : k.annual_parts) || [];
 }
 function openServiceQuote(mid) {
+  if (SQ.prepay) { SQ.prepay = false; SQ.sel = {}; SQ.notice = ""; }
   if (!SQ.sel[mid]) SQ.sel[mid] = { plan: "annual", remove: new Set() };
   SQ.open = true; renderServiceQuote();
 }
@@ -2234,6 +2257,8 @@ function renderServiceQuote() {
       el("input", { type: "checkbox", checked: on, onchange: (e) => { if (e.target.checked) SQ.sel[m.id] = { plan: "annual", remove: new Set() }; else delete SQ.sel[m.id]; renderServiceQuote(); } }),
       el("span", {}, el("b", {}, machineName(m)), el("span", { class: "muted small" }, " " + [m.serial && "SN " + m.serial, m.location || m.site].filter(Boolean).join(" · "))));
     if (!on) return el("div", { class: "sq-m" }, head);
+    if (!k && SQ.prepay) return el("div", { class: "sq-m on" }, head,
+      el("p", { class: "sq-warn" }, el("b", {}, "Not available for Prepay and Save. "), "There's no annual or 6-month service kit for this model yet. Untick it, or use Quote me for a standard service quote."));
     if (!k) return el("div", { class: "sq-m on" }, head,
       el("p", { class: "sq-warn" }, el("b", {}, "No PM kit found for this model. "),
         "We'll quote a standard service visit: 1 hour's labour (" + money2(STD_LABOUR) + " + GST, billed hourly for the actual time) plus the callout. All parts required will be quoted on inspection."));
@@ -2272,10 +2297,16 @@ function renderServiceQuote() {
         el("td", {}, el("button", { class: "btn ghost small", type: "button", onclick: () => { SQ.extras.splice(i, 1); renderServiceQuote(); } }, "Remove")))))) : null)
       : el("p", { class: "muted small" }, "To add other parts, ask us to turn on the Parts Catalogue for your account."));
   const msg = el("p", { class: "msg", role: "status" });
-  const go = el("button", { class: "btn primary send", type: "button", disabled: !t.n, onclick: () => sendServiceQuote(go, msg) }, "Email me this quote");
+  const pp = SQ.prepay, disc = pp ? Math.round((t.svc + t.parts) * PREPAY_PCT) / 100 : 0;
+  const go = el("button", { class: "btn primary send", type: "button", disabled: !t.n, onclick: () => (pp ? sendPrepay(go, msg) : sendServiceQuote(go, msg)) }, pp ? "Email me the invoice" : "Email me this quote");
+  const dateBox = pp ? el("label", { class: "f sq-date" }, el("span", {}, "Service date* (a weekday at least 3 months from today)"),
+    el("input", { class: "field", type: "date", min: prepayMin(), max: prepayMax(), value: SQ.date, onchange: (e) => (SQ.date = e.target.value) })) : null;
   layer.replaceChildren(el("div", { class: "sq-panel", role: "dialog", "aria-modal": "true", "aria-label": "Service quote" },
-    el("div", { class: "sq-headrow" }, el("h2", {}, "Service quote"), el("button", { class: "btn ghost", type: "button", "aria-label": "Close", onclick: closeServiceQuote }, "✕")),
-    el("p", { class: "muted small" }, "Each service is the labour for the job at our hourly rate plus the PM parts it needs. Tick more machines to service them on the same visit: there's one callout for the whole visit when we come to you. We create the quote and email it to you straight away."),
+    el("div", { class: "sq-headrow" }, el("h2", {}, pp ? "Prepay and Save " + PREPAY_PCT + "%" : "Service quote"), el("button", { class: "btn ghost", type: "button", "aria-label": "Close", onclick: closeServiceQuote }, "✕")),
+    el("p", { class: "muted small" }, pp
+      ? "Pay for your annual or 6-month service now, for a date at least 3 months away, and get " + PREPAY_PCT + "% off the service labour and PM parts (the callout is at the normal rate). We create a FreshBooks invoice and email it to you straight away."
+      : "Each service is the labour for the job at our hourly rate plus the PM parts it needs. Tick more machines to service them on the same visit: there's one callout for the whole visit when we come to you. We create the quote and email it to you straight away."),
+    dateBox,
     SQ.notice ? el("p", { class: "sq-warn" }, SQ.notice) : null,
     list.length ? el("div", { class: "sq-list" }, ...list.map(machineBlock)) : null,
     suggest,
@@ -2285,15 +2316,18 @@ function renderServiceQuote() {
     el("div", { class: "sq-sum" },
       el("div", {}, el("span", {}, "Labour" + (t.hrs ? " (" + t.hrs + " h at " + money2(STD_LABOUR) + "/h)" : "") + (t.n > 1 ? " · " + t.n + " machines" : "")), el("span", {}, money2(t.svc))),
       el("div", {}, el("span", {}, "Parts"), el("span", {}, money2(t.parts))),
-      el("label", { class: "chk sq-onsite" }, el("input", { type: "checkbox", checked: SQ.onsite, onchange: (e) => { SQ.onsite = e.target.checked; renderServiceQuote(); } }),
+      pp ? el("div", { class: "sq-save" }, el("span", {}, "Prepay and Save (" + PREPAY_PCT + "% off labour and parts)"), el("span", {}, "−" + money2(disc))) : null,
+      pp ? null : el("label", { class: "chk sq-onsite" }, el("input", { type: "checkbox", checked: SQ.onsite, onchange: (e) => { SQ.onsite = e.target.checked; renderServiceQuote(); } }),
         " We come to you (adds one callout for the visit)"),
       SQ.onsite ? el("div", {}, el("span", {}, "Callout (one for the visit)"), el("span", { class: "small" }, "$80 within 30 km · $125 within 100 km"))
         : el("div", { class: "muted small" }, "No callout: you bring the machine to us, or we arrange it with you."),
-      el("div", { class: "sq-tot" }, el("span", {}, SQ.onsite ? "Estimate before callout" : "Estimate"), el("b", {}, money2(t.svc + t.parts) + " + GST")),
+      el("div", { class: "sq-tot" }, el("span", {}, pp ? "You pay, before callout" : SQ.onsite ? "Estimate before callout" : "Estimate"), el("b", {}, money2(t.svc + t.parts - disc) + " + GST")),
       t.hrs ? el("div", { class: "muted small" }, "About " + t.hrs + " hours on site in total.") : null,
       el("div", { class: "muted small" }, "Prices are ex GST. Service plan members' parts discount is applied on the quote.")),
-    el("div", { class: "sq-approve" }, el("b", {}, "Your approval is needed to go ahead"),
-      "This sends you a quote, not an order. Nothing is ordered or booked until you accept the quote, from the quote email or under Estimates on My machines. Once it's accepted we order the parts and you can book the service."),
+    pp ? el("div", { class: "sq-approve" }, el("b", {}, "Pay the invoice to lock in your booking"),
+        "This emails you an invoice to pay now. Your service is booked for the date you chose once the invoice is paid, and we'll contact you to confirm the time. The " + PREPAY_PCT + "% saving is already taken off the invoice.")
+      : el("div", { class: "sq-approve" }, el("b", {}, "Your approval is needed to go ahead"),
+        "This sends you a quote, not an order. Nothing is ordered or booked until you accept the quote, from the quote email or under Estimates on My machines. Once it's accepted we order the parts and you can book the service."),
     go, msg));
 }
 // Cleaning consumables to suggest alongside a service: swabs, cleaning/maintenance liquid, lint-free wipes.
@@ -2370,6 +2404,47 @@ async function sendServiceQuote(btn, msg) {
       el("button", { class: "btn primary", type: "button", onclick: closeServiceQuote }, "Done")].filter(Boolean));
   } catch (e) {
     msg.className = "msg err"; msg.textContent = e.message; btn.disabled = false;
+  }
+}
+
+async function sendPrepay(btn, msg) {
+  const machines = Object.entries(SQ.sel).map(([id, s]) => ({ id, plan: s.plan, remove: [...s.remove] }));
+  if (!machines.length) return;
+  if (!SQ.date) { msg.className = "msg err"; msg.textContent = "Choose the date you'd like the service."; return; }
+  btn.disabled = true; msg.className = "msg"; msg.textContent = "Creating your invoice…";
+  try {
+    const st = await sb.rpc("portal_prepay_start", { p: { machines, extras: SQ.extras.map((x) => ({ brand: x.brand, key: x.key, qty: x.qty })), note: SQ.note, service_date: SQ.date } });
+    if (st.error) throw new Error(st.error.message);
+    const qid = st.data.quote_id;
+    // Price it exactly like "Quote me" (the FreshBooks bridge; nothing is created in FreshBooks by this step).
+    await fetch(cfg.supabaseUrl + "/functions/v1/freshbooks/quote", { method: "POST", mode: "no-cors", headers: { "content-type": "text/plain" },
+      body: JSON.stringify({ quote_id: qid, token: st.data.token }) }).catch(() => null);
+    let inv = null;
+    for (let i = 0; i < 25; i++) {
+      const r = await sb.rpc("portal_prepay_invoice", { p_quote: qid });
+      if (r.error) throw new Error(r.error.message);
+      inv = r.data || {};
+      if (!inv.pending) break;
+      await new Promise((res) => setTimeout(res, 2000));
+    }
+    if (!inv || inv.pending) throw new Error("Pricing is taking longer than usual. Please try again in a minute, or call us on 1300 880 815.");
+    if (!inv.ok) throw new Error(inv.error || "Couldn't create the invoice.");
+    msg.textContent = "Emailing your invoice…";
+    const f = await sb.rpc("portal_prepay_send", { p_quote: qid });
+    if (f.error) throw new Error(f.error.message);
+    const j = f.data || {};
+    if (!j.ok) throw new Error(j.error || "Couldn't email the invoice.");
+    const when = new Date(String(j.service_date) + "T00:00:00").toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const panel = btn.closest(".sq-panel");
+    SQ.sel = {}; SQ.extras = []; SQ.note = ""; SQ.prepay = false;
+    panel.replaceChildren(el("div", { class: "sq-headrow" }, el("h2", {}, "Invoice sent"), el("button", { class: "btn ghost", type: "button", "aria-label": "Close", onclick: closeServiceQuote }, "✕")),
+      el("p", {}, "Invoice " + (j.number || "") + " for " + money2(j.total) + " inc GST " + (j.sent ? "has been emailed to " + j.email + "." : "has been created. " + (j.error || ""))),
+      el("div", { class: "sq-approve" }, el("b", {}, "Next step: pay the invoice"),
+        "Pay from the invoice email (or under Invoices on My machines) to lock in your service for " + when + ". We'll contact you to confirm the time."),
+      (j.skipped || []).length ? el("p", { class: "muted small" }, "Some parts couldn't be priced online, so we'll follow up on those.") : null,
+      el("button", { class: "btn primary", type: "button", onclick: closeServiceQuote }, "Done"));
+  } catch (e) {
+    msg.className = "msg err"; msg.textContent = String(e.message || e).replace(/^.*?ERROR:\s*/, ""); btn.disabled = false;
   }
 }
 
@@ -2606,7 +2681,7 @@ function route() {
   // App-only logins have no machines or booking: send them to their first app.
   if (state.appsOnly && !state.staff && (state.fluteAccess || state.vectorAccess)) { location.replace(state.fluteAccess ? "/flute/" : "/vector/"); return; }
   const top = h.split("/")[0];
-  window.HDNav?.setActive(navHost(), top === "machine" || top === "add-machine" || top.startsWith("quote") ? "machines" : top === "reports" ? "reports" : top === "kb" ? "intranet" : top === "tickets" ? "tickets" : top === "book" ? "contact" : top);
+  window.HDNav?.setActive(navHost(), top === "machine" || top === "add-machine" || top.startsWith("quote") || top.startsWith("prepay") ? "machines" : top === "reports" ? "reports" : top === "kb" ? "intranet" : top === "tickets" ? "tickets" : top === "book" ? "contact" : top);
   if (h === "book" || h.startsWith("book/")) { show("view-book"); renderBook(decodeURIComponent(h.slice(5))); }
   else if (h.startsWith("machine/")) { show("view-machine"); renderMachine(decodeURIComponent(h.slice(8))); }
   else if (h === "add-machine") { show("view-add"); renderAddMachine(); }
@@ -2616,7 +2691,7 @@ function route() {
   else if (h === "customers" && state.staff) { show("view-customers"); renderCustomers(); }
   else if (h === "service-kits" && state.staff) { show("view-kits"); renderKits(); }
   else if (h === "contact") { show("view-contact"); renderContact(); }
-  else if (h === "quote" || h.startsWith("quote/") || h.startsWith("quote?")) { show("view-machines"); renderMachines(); openQuoteFromLink(h); }
+  else if (h === "quote" || h.startsWith("quote/") || h.startsWith("quote?") || h.startsWith("prepay")) { show("view-machines"); renderMachines(); openQuoteFromLink(h); }
   else { show("view-machines"); renderMachines(); }
   window.scrollTo(0, 0);
 }
