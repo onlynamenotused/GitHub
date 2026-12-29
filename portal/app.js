@@ -253,8 +253,8 @@ function renderMachines() {
   if (!pc) { pc = el("div", { id: "prepayCard", class: "prepay" }); qb.after(pc); }
   pc.hidden = !(canQuote() && state.machines.some((m) => isOwnMachine(m) && kitFor(m)));
   if (!pc.hidden) pc.replaceChildren(
-    el("div", {}, el("b", { class: "pp-tag" }, "Prepay and Save " + PREPAY_PCT + "%"),
-      el("p", {}, "Pay for your annual or 6-month service in advance and save " + PREPAY_PCT + "% on the labour and PM parts. Book it for a date at least 3 months from today and pay the invoice now; the callout is at the normal rate.")),
+    el("div", {}, el("b", { class: "pp-tag" }, "Prepay and Save " + PREPAY_PCT + "%"), " ", el("span", { class: "pp-limited" }, "Limited time only"),
+      el("p", {}, el("b", {}, "For a limited time only: "), "pay for your annual or 6-month service in advance and save " + PREPAY_PCT + "% on the labour and PM parts. Book it for a date at least 3 months from today and pay the invoice now; the callout is at the normal rate.")),
     el("span", { class: "qbtns" }, el("a", { class: "btn small primary", href: "#prepay/annual" }, "Prepay annual service"), el("a", { class: "btn small", href: "#prepay/six" }, "Prepay 6-month service")));
   if (!qb.hidden) qb.replaceChildren(
     el("span", {}, el("b", {}, "Get a service quote"), " for your machines' service and PM parts, emailed to you straight away:"),
@@ -2440,7 +2440,7 @@ function renderServiceQuote() {
         el("button", { class: "btn primary small", type: "button", disabled: !t.n, onclick: () => { go.click(); msg.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }, pp ? "Email me the invoice" : "Email me this quote"),
         el("button", { class: "btn ghost", type: "button", "aria-label": "Close", onclick: closeServiceQuote }, "✕"))),
     el("p", { class: "muted small" }, pp
-      ? "Pay for your annual or 6-month service now, for a date at least 3 months away, and get " + PREPAY_PCT + "% off the service labour and PM parts (the callout is at the normal rate). We create a FreshBooks invoice and email it to you straight away."
+      ? "Limited time offer: pay for your annual or 6-month service now, for a date at least 3 months away, and get " + PREPAY_PCT + "% off the service labour and PM parts (the callout is at the normal rate). We create a FreshBooks invoice and email it to you straight away."
       : "Each service is the labour for the job at our hourly rate plus the PM parts it needs. Tick more machines to service them on the same visit: there's one callout for the whole visit when we come to you. We create the quote and email it to you straight away."),
     dateBox,
     SQ.notice ? el("p", { class: "sq-warn" }, SQ.notice) : null,
