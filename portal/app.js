@@ -281,6 +281,81 @@ function renderMachines() {
   }));
 }
 
+// ---------- cleaning products for this machine (from the Parts Catalogue) ----------
+let CAT_DATA = null;
+async function loadCatData() {
+  if (CAT_DATA) return CAT_DATA;
+  try {
+    const t = await (await fetch("/catalogue/", { credentials: "same-origin" })).text();
+    const a = t.indexOf("const JVCJV="), b = t.indexOf("\n];\nconst BUY", a);
+    if (a < 0 || b < 0) throw new Error("no data");
+    CAT_DATA = new Function(t.slice(a, b) + "\n];\nreturn DATA;")();   // the catalogue's own item list (same origin)
+  } catch (e) { CAT_DATA = []; }
+  return CAT_DATA;
+}
+const CLEAN_RX = /\b(swabs?|cleaning|cleaner|clean stick|sticks?|wipes|bemcot|maintenance liquid|maintenance kit|washing liquid|flushing liquid|cleaning liquid)\b/i;
+function cleaningFor(m, data) {
+  const brand = qnorm(m.brand), model = qnorm(m.model).replace(/plus$/, "");
+  const fitOne = (f) => {
+    const raw = String(f || "");
+    if (/^all /i.test(raw)) return qnorm(raw).includes(brand.slice(0, 4));
+    if (/^confirm/i.test(raw)) return false;
+    const base = qnorm(raw.split("/")[0]).replace(/plus$/, "");
+    return base.length >= 3 && model.length >= 3 && (model.startsWith(base) || base.startsWith(model));
+  };
+  const out = [], seen = new Set();
+  for (const f of data) {
+    const famBrand = qnorm(f.brand);
+    const brandOk = famBrand.slice(0, 4) === brand.slice(0, 4) || /swab/.test(famBrand);
+    if (!brandOk) continue;
+    for (const it of f.items || []) {
+      const [pn, name, ic, ex, , fits, note] = it;
+      if (!(ic === "liquid" || CLEAN_RX.test(name)) || /\b(assy|periodic|wiper)\b/i.test(name) && !/stick|swab|wiper cleaner$/i.test(name)) continue;
+      if (!(fits || []).some(fitOne)) continue;
+      const id = f.brand + "|" + (pn && pn !== "—" ? pn : name), dk = pn && pn !== "—" ? pn : name;
+      if (seen.has(dk)) continue; seen.add(dk);
+      out.push({ id, pn, name, ex, note: note || "", fam: f.family });
+    }
+  }
+  return out;
+}
+function cleaningCard(m) {
+  const card = el("div", { class: "card", style: "margin-top:14px", hidden: true });
+  if (state.staff || !state.catAccess || !isOwnMachine(m)) return card;
+  loadCatData().then((data) => {
+    const list = cleaningFor(m, data);
+    if (!list.length) return;
+    const qty = new Map(list.filter((p) => p.ex != null).map((p) => [p.id, 0]));
+    const msg = el("p", { class: "muted small", role: "status" });
+    const go = el("button", { class: "btn primary", type: "button" }, "Create a quote for these");
+    const sync = () => { const n = [...qty.values()].reduce((a, b) => a + b, 0); go.disabled = !n; go.textContent = n ? "Create a quote for " + n + " item" + (n > 1 ? "s" : "") : "Tick the products you need"; };
+    const rows = list.map((p) => {
+      const can = p.ex != null;
+      const q = el("input", { class: "field", type: "number", min: 0, max: 99, value: 0, style: "width:64px", "aria-label": "Quantity of " + p.name, disabled: !can,
+        oninput: () => { qty.set(p.id, Math.max(0, Math.min(99, Math.round(+q.value || 0)))); sync(); } });
+      return el("tr", {},
+        el("td", {}, el("b", {}, p.name), el("div", { class: "muted small" }, [p.pn && p.pn !== "—" ? p.pn : "", p.note].filter(Boolean).join(" · "))),
+        el("td", { class: "n" }, can ? money2(p.ex) : el("span", { class: "muted small" }, "Ask us")),
+        el("td", {}, can ? q : null));
+    });
+    go.addEventListener("click", () => {
+      const items = [...qty].filter(([, n]) => n > 0).map(([id, n]) => ({ id, qty: n }));
+      if (!items.length) return;
+      try { localStorage.setItem("hd_quote_handoff", JSON.stringify({ items, note: "Cleaning products for " + machineName(m) + (m.serial ? " (SN " + m.serial + ")" : "") })); }
+      catch (e) { msg.className = "msg small err"; msg.textContent = "Your browser blocked this. Open the Parts Catalogue and add the items there."; return; }
+      location.href = "/catalogue/#quote";
+    });
+    sync();
+    card.replaceChildren(
+      el("div", { class: "bhead" }, el("h2", {}, "Cleaning products for this machine"), el("a", { class: "btn small", href: "/catalogue/" }, "Parts Catalogue")),
+      el("p", { class: "muted small" }, "Maintenance liquids, cleaners and swabs that suit your " + machineName(m) + ". Choose quantities and create a quote; it's emailed to you straight away and you accept it to place the order."),
+      el("div", { class: "tscroll" }, el("table", { class: "tbl" }, el("thead", {}, el("tr", {}, el("th", {}, "Product"), el("th", { class: "n" }, "Ex GST"), el("th", {}, "Qty"))), el("tbody", {}, ...rows))),
+      el("div", { class: "acts", style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px" }, go, msg));
+    card.hidden = false;
+  });
+  return card;
+}
+
 // ---------- service interval (customer can change it) ----------
 function ivText(n) { n = +n; return n === 12 ? "12 months (annual)" : n === 6 ? "6 months" : n === 1 ? "month" : n + " months"; }
 function canSetInterval(m) { return !state.staff && !state.hideSchedule && isOwnMachine(m) && m.status === "active"; }
@@ -601,6 +676,7 @@ async function renderMachine(id) {
       ),
       el("div", { class: "card" }, el("h2", {}, "Manuals, drivers & software"), relRes)
     ),
+    cleaningCard(m),
     machineHistoryCard(m),
     filesCard(m),
     el("div", { id: "mExtras" }),

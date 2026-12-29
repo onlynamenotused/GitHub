@@ -21,6 +21,17 @@
   try { cart = JSON.parse(localStorage.getItem(LS) || "[]").filter((c) => PRICE.has(c.id)); } catch (e) { cart = []; }
   const save = () => { try { localStorage.setItem(LS, JSON.stringify(cart)); } catch (e) {} };
   const inCart = (id) => cart.find((c) => c.id === id);
+  // Hand-off from the portal's machine page ("Quote these cleaning products"): merge its items into the cart.
+  let handoff = null;
+  try { handoff = JSON.parse(localStorage.getItem("hd_quote_handoff") || "null"); localStorage.removeItem("hd_quote_handoff"); } catch (e) { handoff = null; }
+  if (handoff && Array.isArray(handoff.items)) {
+    for (const h of handoff.items) {
+      if (!PRICE.has(h.id)) continue;
+      const q = Math.max(1, Math.min(99, Math.round(+h.qty || 1))), c = inCart(h.id);
+      if (c) c.qty = Math.max(c.qty, q); else cart.push({ id: h.id, qty: q });
+    }
+    save();
+  }
 
   // ---- intro strip + floating quote button
   const cat = document.getElementById("cat");
@@ -155,6 +166,8 @@
     const go = layer.querySelector("#hdqGo"); if (go) go.addEventListener("click", submit);
   }
   function repaintButtons() { cat.querySelectorAll(".hdq-add").forEach(paint); }
+  if (handoff && handoff.note) st.note = String(handoff.note).slice(0, 1000);
+  if (handoff || /^#quote\b/.test(location.hash)) { if (/^#quote\b/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search); openPanel(); }
   async function submit() {
     if (st.busy) return;
     if (st.fit && !st.machine) { st.result = { ok: false, error: "Choose the machine the parts are for, so we can work out the callout." }; draw(); return; }
