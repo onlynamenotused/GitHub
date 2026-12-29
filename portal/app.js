@@ -2889,12 +2889,20 @@ function kitCard(k, nMachines) {
     show(priceS, d.six_hours, d.six_parts, unS, +d.six_hours > 0 ? null : "No 6-month service (enter 6-month hours to offer one)");
   };
   const inp = (key, attrs = {}) => el("input", { class: "field", value: d[key] ?? "", ...attrs, oninput: (e) => { d[key] = e.target.value; recalc(); } });
+  const redraw = {};
+  const inSix = (pn) => !!pn && (d.six_parts || []).some((x) => String(x.pn).toUpperCase() === String(pn).toUpperCase());
+  const setSix = (p, on) => {
+    d.six_parts = (d.six_parts || []).filter((x) => String(x.pn).toUpperCase() !== String(p.pn).toUpperCase());
+    if (on) d.six_parts.push(JSON.parse(JSON.stringify(p)));
+    redraw.six_parts && redraw.six_parts(); recalc();
+  };
   const partsEditor = (key, title) => {
     const box = el("div", { class: "kit-pbox" });
+    const isA = key === "annual_parts";
     const finder = kitFinder(d, key, (rows) => { for (const r of rows) { const ex = (d[key] = d[key] || []).find((p) => p.pn === r.pn); if (ex) ex.qty = Math.max(+ex.qty || 1, r.qty); else d[key].push(r); } draw(); recalc(); });
     const draw = () => box.replaceChildren(...[el("h4", {}, title),
       el("table", { class: "tbl sub kit-parts" },
-        el("thead", {}, el("tr", {}, ...["Part no.", "Name", "Qty", "Ex GST each", "Note", ""].map((h) => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ...["Part no.", "Name", "Qty", "Ex GST each", "Note", ...(isA ? ["Also 6-month"] : []), ""].map((h) => el("th", {}, h)))),
         el("tbody", {}, ...(d[key] || []).map((p, i) => el("tr", {},
           el("td", {}, el("input", { class: "field", value: p.pn || "", oninput: (e) => (p.pn = e.target.value.trim()),
             // Typed a part number with no price yet: fill the price (and name) from the Mimaki price list, or Warehousing.
@@ -2907,15 +2915,17 @@ function kitCard(k, nMachines) {
           el("td", {}, el("input", { class: "field n" + (p.ex == null || p.ex === "" ? " need" : ""), type: "number", step: "0.01", min: 0, value: p.ex ?? "", placeholder: "price",
             oninput: (e) => { p.ex = e.target.value === "" ? null : +e.target.value; e.target.classList.toggle("need", e.target.value === ""); recalc(); } })),
           el("td", {}, el("input", { class: "field", value: p.note || "", oninput: (e) => (p.note = e.target.value) })),
-          el("td", {}, el("button", { class: "btn ghost small", type: "button", onclick: () => { d[key].splice(i, 1); draw(); recalc(); } }, "Remove")))))),
+          isA ? el("td", { class: "kit-six" }, el("label", { title: "Also fit this part at the 6-month service" },
+            el("input", { type: "checkbox", checked: inSix(p.pn), disabled: !p.pn, "aria-label": "Also in the 6-month kit", onchange: (e) => setSix(p, e.target.checked) }), " 6-mo")) : null,
+          el("td", {}, el("button", { class: "btn ghost small", type: "button", onclick: () => { d[key].splice(i, 1); draw(); if (!isA && redraw.annual_parts) redraw.annual_parts(); recalc(); } }, "Remove")))))),
       el("div", { class: "kit-addrow" },
         el("button", { class: "btn small", type: "button", onclick: () => { finder.hidden = !finder.hidden; if (!finder.hidden && !finder.dataset.loaded) { finder.dataset.loaded = "1"; finder.load(); } } }, "+ Add part"),
         el("button", { class: "btn ghost small", type: "button", onclick: () => { (d[key] = d[key] || []).push({ pn: "", name: "", qty: 1, ex: null }); draw(); } }, "Blank row")),
       finder,
       key === "six_parts" ? el("button", { class: "btn ghost small", type: "button", onclick: () => {
         const cap = (d.annual_parts || []).filter((p) => /cap|wip|absorb|pad|felt|foam|pouch/i.test(p.name || ""));
-        d.six_parts = JSON.parse(JSON.stringify(cap)); draw(); recalc(); } }, "Copy caps / wipers / absorbers from the annual kit") : null].filter(Boolean));
-    draw(); return box;
+        d.six_parts = JSON.parse(JSON.stringify(cap)); draw(); redraw.annual_parts && redraw.annual_parts(); recalc(); } }, "Copy caps / wipers / absorbers from the annual kit") : null].filter(Boolean));
+    redraw[key] = draw; draw(); return box;
   };
   queueMicrotask(recalc);
   const approved = el("input", { type: "checkbox", checked: !!d.approved, onchange: (e) => (d.approved = e.target.checked) });
