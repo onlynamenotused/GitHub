@@ -2517,7 +2517,8 @@ function openQuoteFromLink(h) {
 function partFits(p, m) { return !p.only || qnorm(m && m.model).includes(qnorm(p.only)); }
 function sqKitParts(mid, plan) {
   const m = state.machines.find((x) => x.id === mid), k = kitFor(m);
-  return k ? ((plan === "six" ? k.six_parts : k.annual_parts) || []) : [];
+  if (!k) return [];   // my_service_kits sends optional extras separately (annual_opts / six_opts), already filtered to this model
+  return [...((plan === "six" ? k.six_parts : k.annual_parts) || []), ...((plan === "six" ? k.six_opts : k.annual_opts) || []).map((p) => ({ ...p, opt: true }))];
 }
 function sqDefaultRemove(mid, plan) {
   const m = state.machines.find((x) => x.id === mid);
@@ -2702,7 +2703,7 @@ async function sqSearch(e) {
     renderServiceQuote(); } }, el("span", {}, p.name, el("span", { class: "muted small" }, " " + [p.pn, p.fam].filter(Boolean).join(" · "))), el("span", { class: "small" }, money2(p.ex) + " +"))) : [el("p", { class: "muted small" }, "No parts match.")]));
 }
 async function sendServiceQuote(btn, msg) {
-  const machines = Object.entries(SQ.sel).map(([id, s]) => ({ id, plan: s.plan, remove: [...s.remove] }));
+  const machines = Object.entries(SQ.sel).map(([id, s]) => ({ id, plan: s.plan, remove: [...s.remove], add: sqPartsOf(id).filter((p) => p.opt && !s.remove.has(p.pn)).map((p) => p.pn) }));
   if (!machines.length) return;
   btn.disabled = true; msg.className = "msg"; msg.textContent = "Creating your quote…";
   try {
@@ -2724,7 +2725,7 @@ async function sendServiceQuote(btn, msg) {
 }
 
 async function sendPrepay(btn, msg) {
-  const machines = Object.entries(SQ.sel).map(([id, s]) => ({ id, plan: s.plan, remove: [...s.remove] }));
+  const machines = Object.entries(SQ.sel).map(([id, s]) => ({ id, plan: s.plan, remove: [...s.remove], add: sqPartsOf(id).filter((p) => p.opt && !s.remove.has(p.pn)).map((p) => p.pn) }));
   if (!machines.length) return;
   if (!SQ.date) { msg.className = "msg err"; msg.textContent = "Choose the date you'd like the service."; return; }
   btn.disabled = true; msg.className = "msg"; msg.textContent = "Creating your invoice…";
