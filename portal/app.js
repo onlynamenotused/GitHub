@@ -2235,6 +2235,7 @@ function renderServiceQuote() {
       s.remove.size ? el("p", { class: "muted small" }, "Untick a part to leave it off. Leaving PM parts out can lead to a malfunction.") : null);
   };
   const t = sqTotals();
+  const suggest = Object.keys(SQ.sel).length ? sqSuggestBlock() : null;
   const extras = el("div", { class: "sq-extras" },
     el("h3", {}, "Other parts"),
     state.catAccess ? el("div", {},
@@ -2253,6 +2254,7 @@ function renderServiceQuote() {
     el("p", { class: "muted small" }, "Each service is the labour for the job at our hourly rate plus the PM parts it needs. Tick more machines to service them on the same visit: there's one callout for the whole visit when we come to you. We create the quote and email it to you straight away."),
     SQ.notice ? el("p", { class: "sq-warn" }, SQ.notice) : null,
     list.length ? el("div", { class: "sq-list" }, ...list.map(machineBlock)) : null,
+    suggest,
     extras,
     el("label", { class: "f sq-note" }, el("span", { class: "small muted" }, "Anything we should know? (optional)"),
       el("textarea", { class: "field", rows: 2, maxlength: 1000, oninput: (e) => (SQ.note = e.target.value) }, SQ.note)),
@@ -2270,13 +2272,54 @@ function renderServiceQuote() {
       "This sends you a quote, not an order. Nothing is ordered or booked until you accept the quote, from the quote email or under Estimates on My machines. Once it's accepted we order the parts and you can book the service."),
     go, msg));
 }
+// Cleaning consumables to suggest alongside a service: swabs, cleaning/maintenance liquid, lint-free wipes.
+const SQ_CLEAN = /\b(swabs?|cleaning|clean stick|sticks?|wipes|bemcot|maintenance liquid|flushing foam)\b/i;
+const SQ_GENERIC = /\b(swabs?|sticks?|wipes|bemcot)\b/i;
+async function sqLoadParts() {
+  if (SQ.parts) return SQ.parts;
+  try { const r = await fetch("/service/parts", { credentials: "same-origin" }); SQ.parts = (await r.json()).parts || []; } catch (x) { SQ.parts = []; }
+  return SQ.parts;
+}
+function sqSuggestions() {
+  const picked = Object.keys(SQ.sel).map((id) => state.machines.find((m) => m.id === id)).filter(Boolean);
+  if (!picked.length || !Array.isArray(SQ.parts)) return [];
+  const fits = (p) => picked.some((m) => {
+    if (qnorm(m.brand).slice(0, 4) !== qnorm(p.brand).slice(0, 4)) return false;
+    if (SQ_GENERIC.test(p.name)) return true;
+    const mm = qnorm(m.model), toks = String(p.fam || "").split(/[·\/,|]|\band\b/i).map(qnorm).filter((t) => t.length >= 3);
+    return mm.length >= 3 && toks.some((t) => mm.includes(t) || t.includes(mm));
+  });
+  const seen = new Set(), out = [];
+  for (const p of SQ.parts) {
+    if (!SQ_CLEAN.test(p.name) || /wiper/i.test(p.name) || p.ex == null || !fits(p)) continue;
+    const k = p.brand + "|" + p.key; if (seen.has(k) || SQ.extras.some((x) => x.brand === p.brand && x.key === p.key)) continue;
+    seen.add(k); out.push(p); if (out.length >= 6) break;
+  }
+  return out;
+}
+const SQ_ASK = ["Cleaning swabs", "Cleaning solution / maintenance liquid", "Lint-free wipes"];
+function sqSuggestBlock() {
+  const title = el("h3", {}, "Add cleaning consumables?");
+  const intro = el("p", { class: "muted small" }, "Swabs, cleaning solution and lint-free wipes keep the print heads and caps clean between services.");
+  if (state.catAccess) {
+    if (!SQ.parts) { sqLoadParts().then(() => { if (SQ.open) renderServiceQuote(); }); return el("div", { class: "sq-suggest" }, title, el("p", { class: "muted small" }, "Loading suggestions…")); }
+    const list = sqSuggestions();
+    if (!list.length) return null;
+    return el("div", { class: "sq-suggest" }, title, intro,
+      el("div", { class: "sq-hits" }, ...list.map((p) => el("button", { class: "sq-hit", type: "button", onclick: () => { SQ.extras.push({ ...p, qty: 1 }); renderServiceQuote(); } },
+        el("span", {}, p.name, el("span", { class: "muted small" }, " " + [p.pn, p.fam].filter(Boolean).join(" · "))), el("span", { class: "small" }, money2(p.ex) + " +")))));
+  }
+  // No Parts Catalogue access: ask for them in the note instead.
+  return el("div", { class: "sq-suggest" }, title, intro,
+    ...SQ_ASK.map((a) => el("label", { class: "chk" }, el("input", { type: "checkbox", checked: SQ.note.includes(a), onchange: (e) => {
+      const lines = SQ.note.split("\n").filter((l) => l.trim() && l.trim() !== "Please add: " + a);
+      if (e.target.checked) lines.push("Please add: " + a);
+      SQ.note = lines.join("\n"); renderServiceQuote(); } }), " " + a)));
+}
 async function sqSearch(e) {
   const q = norm(e.target.value).trim(), box = $("#sqHits");
   if (!q || q.length < 2) { box.replaceChildren(); return; }
-  if (!SQ.parts) {
-    box.replaceChildren(el("p", { class: "muted small" }, "Loading parts…"));
-    try { const r = await fetch("/service/parts", { credentials: "same-origin" }); SQ.parts = (await r.json()).parts || []; } catch (x) { SQ.parts = []; }
-  }
+  if (!SQ.parts) { box.replaceChildren(el("p", { class: "muted small" }, "Loading parts…")); await sqLoadParts(); }
   const words = q.split(/\s+/);
   const hits = SQ.parts.filter((p) => { const h = norm([p.pn, p.name, p.brand, p.fam].join(" ")); return words.every((w) => h.includes(w)); }).slice(0, 12);
   box.replaceChildren(...(hits.length ? hits.map((p) => el("button", { class: "sq-hit", type: "button", onclick: () => {

@@ -251,6 +251,7 @@ table.billing td.act{text-align:right;white-space:nowrap}
 .movebar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;border:1px solid var(--accent);border-radius:10px;padding:10px 12px;background:var(--sunk);font-size:14px}
 .bkitem.moving{border-left:3px solid var(--accent);padding-left:8px}
 .bkitem .btn.small{align-self:flex-start}
+.sq-suggest{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px dashed var(--line);border-radius:8px}.sq-suggest h3{margin:0}.sq-suggest p{margin:0}
 .sq-approve{margin:0;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;font-size:14px;line-height:1.45}.sq-approve b{display:block;margin-bottom:2px}
 .quotebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:10px 14px;border:1px solid var(--accent);border-radius:8px;font-size:14px}.quotebar[hidden]{display:none}.quotebar .qbtns{display:flex;gap:8px;flex-wrap:wrap}.quotebar .btn{text-decoration:none}
 .mhint{margin:0 0 10px;padding:10px 14px;border-left:3px solid var(--accent);background:var(--sunk);border-radius:8px;font-size:14px}
