@@ -146,7 +146,10 @@ async function loadCore() {
   state.kits = {}; state.ownClients = new Set();
   // Clients this login is a customer of. A login can also be a vendor/supervisor, and still gets quotes for its own machines.
   if (!state.staff) { const oc = await sb.rpc("my_customer_client_ids"); state.ownClients = new Set(((oc && oc.data) || []).map((x) => Number(typeof x === "object" && x ? Object.values(x)[0] : x))); }
-  if (canQuote()) { const kq = await sb.rpc("my_service_kits"); state.kits = (kq && kq.data) || {}; }
+  if (canQuote()) {
+    const [kq, cq] = await Promise.all([sb.rpc("my_service_kits"), sb.rpc("my_contact")]);
+    state.kits = (kq && kq.data) || {}; state.contact = (cq && cq.data) || {};
+  }
   drawNav();
 }
 async function loadKb() {
@@ -1014,6 +1017,7 @@ async function renderBook(machineId) {
   }
   if (!state.staff) {
     if (machineId && state.machines.some((m) => m.id === machineId)) sel.value = machineId;
+    prefillContact($("#bkName"), $("#bkPhone"));
     if (!state.machines.length) { $("#bkMsg").className = "msg err"; $("#bkMsg").textContent = "There are no machines on your account yet, so online booking isn't available. Please call 1300 880 815."; }
     loadSlots();
   }
@@ -1123,6 +1127,7 @@ $("#bookForm").addEventListener("submit", async (e) => {
     return;
   }
   const name = $("#bkName").value.trim(), phone = $("#bkPhone").value.trim();
+  if (name && phone) try { localStorage.setItem("hd_contact", JSON.stringify({ name, phone })); } catch (e) {}
   if (bkKind() === "consumables") {
     const items = $("#bkDesc").value.trim();
     if (!items) { msg.className = "msg err"; msg.textContent = "Describe the items you need."; $("#bkDesc").focus(); return; }
@@ -1249,13 +1254,20 @@ function scheduleFields(m = {}) {
       el("label", { class: "f" }, el("span", {}, "Next service due"), next)),
     hint), get: () => ({ pm_interval_months: iv.value || null, pm_last_done: last.value || null, pm_next_due: next.value || null }), recalc: calc };
 }
+// Prefill contact name / phone: what they used last time on this device, else their login name and their company's phone.
+function prefillContact(nameEl, phoneEl) {
+  let c = {}; try { c = JSON.parse(localStorage.getItem("hd_contact") || "{}"); } catch (e) {}
+  const d = state.contact || {};
+  if (nameEl && !nameEl.value.trim()) nameEl.value = c.name || d.name || "";
+  if (phoneEl && !phoneEl.value.trim()) phoneEl.value = c.phone || d.phone || "";
+}
 function jobFields(prefix) {
   const kind = el("select", { class: "field", id: prefix + "Kind" }, ...JOB_KINDS.map(([k, l]) => el("option", { value: k }, l)));
   const desc = el("textarea", { class: "field", id: prefix + "Desc", rows: 4, placeholder: "What's happening? Symptoms, when it started, anything we should bring" });
   const code = el("input", { class: "field mono", id: prefix + "Code", placeholder: "e.g. 302 or C6600" });
   const name = el("input", { class: "field", id: prefix + "Name", autocomplete: "name" });
   const phone = el("input", { class: "field", id: prefix + "Phone", type: "tel", autocomplete: "tel" });
-  try { const c = JSON.parse(localStorage.getItem("hd_contact") || "{}"); name.value = c.name || ""; phone.value = c.phone || ""; } catch (e) {}
+  prefillContact(name, phone);
   return { node: el("div", { class: "stack" },
     el("div", { class: "row2" }, el("label", { class: "f" }, el("span", {}, "What do you need?"), kind), el("label", { class: "f" }, el("span", {}, "Error code (if any)"), code)),
     el("label", { class: "f" }, el("span", {}, "Details*"), desc),
