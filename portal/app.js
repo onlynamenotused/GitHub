@@ -2461,7 +2461,7 @@ function exportMenu() {
 const money2 = (n) => "$" + (Math.round((+n || 0) * 100) / 100).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const STD_LABOUR = 150; // standard hourly rate (ex GST); no PM kit: 1 hour, parts quoted on inspection
 // Kit price = hours on site x hourly rate + the kit parts (qty x ex GST). The callout is never in it: it's added once per visit, only for on-site visits.
-const kitPartsTotal = (parts) => (parts || []).reduce((s, p) => s + (p.ex == null || p.ex === "" || isNaN(+p.ex) ? 0 : Math.max(1, Math.round(+p.qty || 1)) * +p.ex), 0);
+const kitPartsTotal = (parts) => (parts || []).reduce((s, p) => s + (p.opt || p.ex == null || p.ex === "" || isNaN(+p.ex) ? 0 : Math.max(1, Math.round(+p.qty || 1)) * +p.ex), 0);
 const kitPrice = (hours, parts) => Math.round(((+hours || 0) * STD_LABOUR + kitPartsTotal(parts)) * 100) / 100;
 const SQ = { open: false, sel: {}, extras: [], parts: null, note: "", onsite: true, prepay: false, date: "" };
 // Prepay and Save: pay an annual / 6-month service in advance, for a weekday at least 3 months away, 10% off labour and PM parts.
@@ -2474,7 +2474,7 @@ function openPrepay(plan, onlyId) {
   const own = sqMachines().filter((m) => kitFor(m) && (!onlyId || m.id === onlyId));
   if (!own.length) SQ.notice = "Prepay and Save is for machines with an annual or 6-month service kit, and none of the machines on your account has one yet. Contact us and we'll set it up.";
   const noSix = [];
-  for (const m of own) { const k = kitFor(m), six = plan === "six" && k.six_fee != null; if (plan === "six" && !six) noSix.push(machineName(m)); SQ.sel[m.id] = { plan: six ? "six" : "annual", remove: new Set() }; }
+  for (const m of own) { const k = kitFor(m), six = plan === "six" && k.six_fee != null; if (plan === "six" && !six) noSix.push(machineName(m)); SQ.sel[m.id] = { plan: six ? "six" : "annual", remove: sqDefaultRemove(m.id, six ? "six" : "annual") }; }
   if (noSix.length) SQ.notice = "A 6-month service isn't offered for " + noSix.join(", ") + ", so the annual service is selected.";
   SQ.open = true; renderServiceQuote();
 }
@@ -2508,19 +2508,29 @@ function openQuoteFromLink(h) {
   for (const m of pick) {
     const k = kitFor(m), six = plan === "six" && k && k.six_fee != null;
     if (plan === "six" && k && !six) noSix.push(machineName(m));
-    SQ.sel[m.id] = { plan: six ? "six" : "annual", remove: new Set() };
+    SQ.sel[m.id] = { plan: six ? "six" : "annual", remove: sqDefaultRemove(m.id, six ? "six" : "annual") };
   }
   if (noSix.length) SQ.notice = (SQ.notice ? SQ.notice + " " : "") + "A 6-month service isn't offered for " + noSix.join(", ") + ", so the annual service is selected.";
   SQ.open = true; renderServiceQuote();
 }
+// Kit parts can be optional extras (opt: not in the kit price; pre: ticked by default) and/or limited to some models (only: "CJV").
+function partFits(p, m) { return !p.only || qnorm(m && m.model).includes(qnorm(p.only)); }
+function sqKitParts(mid, plan) {
+  const m = state.machines.find((x) => x.id === mid), k = kitFor(m);
+  return k ? ((plan === "six" ? k.six_parts : k.annual_parts) || []) : [];
+}
+function sqDefaultRemove(mid, plan) {
+  const m = state.machines.find((x) => x.id === mid);
+  return new Set(sqKitParts(mid, plan).filter((p) => !partFits(p, m) || (p.opt && !p.pre)).map((p) => p.pn));
+}
 function sqPartsOf(mid) {
-  const s = SQ.sel[mid], k = kitFor(state.machines.find((x) => x.id === mid));
-  if (!s || !k) return [];
-  return (s.plan === "six" ? k.six_parts : k.annual_parts) || [];
+  const s = SQ.sel[mid], m = state.machines.find((x) => x.id === mid);
+  if (!s || !kitFor(m)) return [];
+  return sqKitParts(mid, s.plan).filter((p) => partFits(p, m));
 }
 function openServiceQuote(mid) {
   if (SQ.prepay) { SQ.prepay = false; SQ.sel = {}; SQ.notice = ""; }
-  if (!SQ.sel[mid]) SQ.sel[mid] = { plan: "annual", remove: new Set() };
+  if (!SQ.sel[mid]) SQ.sel[mid] = { plan: "annual", remove: sqDefaultRemove(mid, "annual") };
   SQ.open = true; renderServiceQuote();
 }
 function closeServiceQuote() { SQ.open = false; SQ.notice = ""; document.body.classList.remove("sq-lock"); $("#sqLayer")?.remove(); }
@@ -2547,7 +2557,7 @@ function renderServiceQuote() {
   const machineBlock = (m) => {
     const k = kitFor(m), s = SQ.sel[m.id], on = !!s;
     const head = el("label", { class: "sq-mhead" },
-      el("input", { type: "checkbox", checked: on, onchange: (e) => { if (e.target.checked) SQ.sel[m.id] = { plan: "annual", remove: new Set() }; else delete SQ.sel[m.id]; renderServiceQuote(); } }),
+      el("input", { type: "checkbox", checked: on, onchange: (e) => { if (e.target.checked) SQ.sel[m.id] = { plan: "annual", remove: sqDefaultRemove(m.id, "annual") }; else delete SQ.sel[m.id]; renderServiceQuote(); } }),
       el("span", {}, el("b", {}, machineName(m)), el("span", { class: "muted small" }, " " + [m.serial && "SN " + m.serial, m.location || m.site].filter(Boolean).join(" · "))));
     if (!on) return el("div", { class: "sq-m" }, head);
     if (!k && SQ.prepay) return el("div", { class: "sq-m on" }, head,
@@ -2557,7 +2567,7 @@ function renderServiceQuote() {
         "We'll quote a standard service visit: 1 hour's labour (" + money2(STD_LABOUR) + " + GST, billed hourly for the actual time) plus the callout. All parts required will be quoted on inspection."));
     const parts = sqPartsOf(m.id);
     const planBtn = (val, label, fee, hrs) => el("label", { class: "sq-plan" + (s.plan === val ? " on" : "") },
-      el("input", { type: "radio", name: "plan-" + m.id, checked: s.plan === val, onchange: () => { s.plan = val; s.remove = new Set(); renderServiceQuote(); } }),
+      el("input", { type: "radio", name: "plan-" + m.id, checked: s.plan === val, onchange: () => { s.plan = val; s.remove = sqDefaultRemove(m.id, val); renderServiceQuote(); } }),
       el("span", {}, el("b", {}, label), el("span", { class: "small" }, " " + money2(fee) + " incl. parts" + (+hrs ? " · " + (+hrs) + " h labour on site" : ""))));
     return el("div", { class: "sq-m on" }, head,
       el("div", { class: "sq-plans" }, planBtn("annual", "Annual service", k.annual_fee, k.annual_hours),
@@ -2570,11 +2580,12 @@ function renderServiceQuote() {
           const inc = !s.remove.has(p.pn);
           return el("tr", { class: inc ? "" : "off" },
             el("td", {}, el("input", { type: "checkbox", checked: inc, "aria-label": "Include " + p.name, onchange: (e) => { e.target.checked ? s.remove.delete(p.pn) : s.remove.add(p.pn); renderServiceQuote(); } })),
-            el("td", {}, p.name, el("div", { class: "muted small mono" }, p.pn)),
+            el("td", {}, p.opt ? el("span", { class: "pill soon", style: "margin-right:6px" }, "Option") : null, p.name, el("div", { class: "muted small mono" }, [p.pn, p.note].filter(Boolean).join(" · "))),
             el("td", { class: "n" }, p.qty || 1),
             el("td", { class: "n" }, p.ex == null ? "On the quote" : money2(p.ex * (p.qty || 1))));
         }))) : el("p", { class: "muted small" }, "No parts in this kit."),
-      s.remove.size ? el("p", { class: "muted small" }, "Untick a part to leave it off. Leaving PM parts out can lead to a malfunction.") : null);
+      parts.some((p) => p.opt) ? el("p", { class: "muted small" }, "Parts marked Option are extras you can tick to add, such as harder cutter blades for reflective, fluorescent or rubber sheet.") : null,
+      parts.some((p) => !p.opt && s.remove.has(p.pn)) ? el("p", { class: "muted small" }, "Untick a part to leave it off. Leaving PM parts out can lead to a malfunction.") : null);
   };
   const t = sqTotals();
   const suggest = Object.keys(SQ.sel).length ? sqSuggestBlock() : null;
@@ -2904,7 +2915,7 @@ function kitCard(k, nMachines) {
     const finder = kitFinder(d, key, (rows) => { for (const r of rows) { const ex = (d[key] = d[key] || []).find((p) => p.pn === r.pn); if (ex) ex.qty = Math.max(+ex.qty || 1, r.qty); else d[key].push(r); } draw(); recalc(); });
     const draw = () => box.replaceChildren(...[el("h4", {}, title),
       el("table", { class: "tbl sub kit-parts" },
-        el("thead", {}, el("tr", {}, ...["Part no.", "Name", "Qty", "Ex GST each", "Note", ...(isA ? ["Also 6-month"] : []), ""].map((h) => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ...["Part no.", "Name", "Qty", "Ex GST each", "Note", "Option", ...(isA ? ["Also 6-month"] : []), ""].map((h) => el("th", {}, h)))),
         el("tbody", {}, ...(d[key] || []).map((p, i) => el("tr", {},
           el("td", {}, el("input", { class: "field", value: p.pn || "", oninput: (e) => (p.pn = e.target.value.trim()),
             // Typed a part number with no price yet: fill the price (and name) from the Mimaki price list, or Warehousing.
@@ -2917,6 +2928,8 @@ function kitCard(k, nMachines) {
           el("td", {}, el("input", { class: "field n" + (p.ex == null || p.ex === "" ? " need" : ""), type: "number", step: "0.01", min: 0, value: p.ex ?? "", placeholder: "price",
             oninput: (e) => { p.ex = e.target.value === "" ? null : +e.target.value; e.target.classList.toggle("need", e.target.value === ""); recalc(); } })),
           el("td", {}, el("input", { class: "field", value: p.note || "", oninput: (e) => (p.note = e.target.value) })),
+          el("td", { class: "kit-six" }, el("label", { title: "Optional extra: not in the kit price; the customer can add it to their quote" + (p.only ? " (only shown for models containing " + p.only + ")" : "") },
+            el("input", { type: "checkbox", checked: !!p.opt, "aria-label": "Optional extra", onchange: (e) => { p.opt = e.target.checked; if (!p.opt) delete p.pre; recalc(); } }), " opt" + (p.only ? " · " + p.only : ""))),
           isA ? el("td", { class: "kit-six" }, el("label", { title: "Also fit this part at the 6-month service" },
             el("input", { type: "checkbox", checked: inSix(p.pn), disabled: !p.pn, "aria-label": "Also in the 6-month kit", onchange: (e) => setSix(p, e.target.checked) }), " 6-mo")) : null,
           el("td", {}, el("button", { class: "btn ghost small", type: "button", onclick: () => { d[key].splice(i, 1); draw(); if (!isA && redraw.annual_parts) redraw.annual_parts(); recalc(); } }, "Remove")))))),
@@ -2936,7 +2949,7 @@ function kitCard(k, nMachines) {
     const missing = [...(d.annual_parts || []), ...(d.six_parts || [])].filter((p) => !p.pn || p.ex == null || p.ex === "" || isNaN(+p.ex));
     if (d.approved && missing.length) { note.className = "saved msg err"; note.textContent = "Price every part (and give it a part number) before approving: " + missing.map((p) => p.pn || p.name || "blank row").join(", "); return; }
     if (d.approved && num(d.annual_hours) == null) { note.className = "saved msg err"; note.textContent = "Add the annual hours before approving."; return; }
-    const clean = (arr) => (arr || []).filter((p) => p.pn || p.name).map((p) => ({ pn: String(p.pn || "").trim(), name: String(p.name || "").trim(), qty: Math.max(1, Math.round(+p.qty || 1)), ex: p.ex == null || p.ex === "" ? null : Math.round(+p.ex * 100) / 100, ...(p.note ? { note: String(p.note) } : {}) }));
+    const clean = (arr) => (arr || []).filter((p) => p.pn || p.name).map((p) => ({ pn: String(p.pn || "").trim(), name: String(p.name || "").trim(), qty: Math.max(1, Math.round(+p.qty || 1)), ex: p.ex == null || p.ex === "" ? null : Math.round(+p.ex * 100) / 100, ...(p.note ? { note: String(p.note) } : {}), ...(p.opt ? { opt: true } : {}), ...(p.opt && p.pre ? { pre: true } : {}), ...(p.only ? { only: String(p.only) } : {}) }));
     const row = { name: String(d.name || "").trim() || "Kit", brand: String(d.brand || "").trim(), priority: Math.round(+d.priority || 100),
       models: String(Array.isArray(d.models) ? d.models.join(",") : d.models || "").split(",").map((s) => s.trim()).filter((s, i, a) => s || a.length === 1),
       exclude: String(Array.isArray(d.exclude) ? d.exclude.join(",") : d.exclude || "").split(",").map((s) => s.trim()).filter(Boolean),
