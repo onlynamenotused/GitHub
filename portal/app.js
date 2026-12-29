@@ -143,8 +143,10 @@ async function loadCore() {
   state.catAccess = g.data === true;
   state.intranet = it.data === true;
   state.files = mf.data || []; state.invoices = inv.data || []; state.estimates = est.data || [];
-  state.kits = {};
-  if (isCustomer()) { const kq = await sb.rpc("my_service_kits"); state.kits = (kq && kq.data) || {}; }
+  state.kits = {}; state.ownClients = new Set();
+  // Clients this login is a customer of. A login can also be a vendor/supervisor, and still gets quotes for its own machines.
+  if (!state.staff) { const oc = await sb.rpc("my_customer_client_ids"); state.ownClients = new Set(((oc && oc.data) || []).map((x) => Number(typeof x === "object" && x ? Object.values(x)[0] : x))); }
+  if (canQuote()) { const kq = await sb.rpc("my_service_kits"); state.kits = (kq && kq.data) || {}; }
   drawNav();
 }
 async function loadKb() {
@@ -237,6 +239,12 @@ function renderMachines() {
   if (!list.length) { $("#machineHint").hidden = true; box.replaceChildren(el("div", { class: "empty" }, "No machines match that search.")); return; }
   renderBilling();
   $("#machineHint").hidden = false;
+  let qb = $("#quoteBar");
+  if (!qb) { qb = el("div", { id: "quoteBar", class: "quotebar" }); $("#machineHint").before(qb); }
+  qb.hidden = !(canQuote() && state.machines.some(isOwnMachine));
+  if (!qb.hidden) qb.replaceChildren(
+    el("span", {}, el("b", {}, "Get a service quote"), " for your machines' service and PM parts, emailed to you straight away:"),
+    el("span", { class: "qbtns" }, el("a", { class: "btn small primary", href: "#quote/annual" }, "Annual service"), el("a", { class: "btn small", href: "#quote/six" }, "6-month service")));
   if (state.staff) $("#machineHint").textContent = "Tap a machine to see its details, service history and files.";
   else if (isVendorOnly()) $("#machineHint").replaceChildren(el("b", {}, "Tap a machine"), " to see its details and service history. Press ", el("b", {}, "Book"), " to book a service or log a job for it.");
   box.replaceChildren(...list.map((m) => {
@@ -249,9 +257,9 @@ function renderMachines() {
       s.label ? el("span", { class: "pill " + s.cls }, s.label + (m.pm_next_due ? " · " + fmtDate(m.pm_next_due) : "")) : null,
       m.added_via === "portal" && m.desk_seen === false ? el("span", { class: "muted small" }, "Added by you · we'll check the details") : null,
       filesFor(m).length ? el("span", { class: "muted small" }, "📄 " + filesFor(m).length + " parameter/log file" + (filesFor(m).length > 1 ? "s" : "")) : null,
-      state.staff || isVendorOnly() ? null : el("span", { class: "mbook", role: "link", title: "Book a service or log a job for this machine",
+      state.staff || (isVendorOnly() && !isOwnMachine(m)) ? null : el("span", { class: "mbook", role: "link", title: "Book a service or log a job for this machine",
         onclick: (e) => { e.stopPropagation(); location.hash = "#book/" + encodeURIComponent(m.id); } }, "Book"),
-      isCustomer() && !isSupervisor() ? el("span", { class: "mquote", role: "button", tabindex: 0, title: kitFor(m) ? "Get a quote for this machine's service and PM parts, emailed to you now" : "Get a quote for a service visit, emailed to you now",
+      isOwnMachine(m) ? el("span", { class: "mquote", role: "button", tabindex: 0, title: kitFor(m) ? "Get a quote for this machine's service and PM parts, emailed to you now" : "Get a quote for a service visit, emailed to you now",
         onclick: (e) => { e.stopPropagation(); openServiceQuote(m.id); },
         onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openServiceQuote(m.id); } } }, "Quote me") : null
     );
@@ -1149,6 +1157,8 @@ const MACHINE_TYPES = ["Sign printer", "Print & cut", "Flatbed UV printer", "Dir
 const compact = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const JOB_KINDS = [["fault", "Fault or repair"], ["service", "Scheduled service"], ["install", "Installation"], ["consumables", "Consumables order"], ["other", "Something else"]];
 const isCustomer = () => !state.staff && state.clients.length > 0 && !isVendorOnly();
+const isOwnMachine = (m) => !state.staff && !!m && (state.ownClients || new Set()).has(Number(m.client_id));
+const canQuote = () => !state.staff && (state.ownClients || new Set()).size > 0;
 
 function knownModels() {
   return [...new Set([...PLATE_MODELS, ...state.machines.map((m) => m.model).filter(Boolean)])];
@@ -2131,7 +2141,39 @@ const kitPartsTotal = (parts) => (parts || []).reduce((s, p) => s + (p.ex == nul
 const kitPrice = (hours, parts) => Math.round(((+hours || 0) * STD_LABOUR + kitPartsTotal(parts)) * 100) / 100;
 const SQ = { open: false, sel: {}, extras: [], parts: null, note: "", onsite: true };
 function kitFor(m) { return (state.kits || {})[m.id] || null; }
-function sqMachines() { return state.machines; }
+function sqMachines() { return state.machines.filter(isOwnMachine); }
+// Links: #quote/annual or #quote/six, optionally ?b=<brand>&m=<models, e.g. "JV150 · CJV300"> (from the Parts Catalogue).
+const qnorm = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+function openQuoteFromLink(h) {
+  const [path, qs] = h.split("?");
+  const plan = /six/.test(path) ? "six" : "annual";
+  const params = new URLSearchParams(qs || ""), fam = params.get("m") || "", brand = qnorm(params.get("b")).slice(0, 4);
+  history.replaceState(null, "", location.pathname + "#machines");
+  SQ.sel = {}; SQ.notice = "";
+  const own = sqMachines();
+  if (!canQuote() || !own.length) {
+    SQ.notice = state.staff ? "Service quotes are for customer logins: customers press Quote me on their machines." : "There are no machines on your account to quote yet. Add a machine first, or contact us for a quote.";
+    SQ.open = true; renderServiceQuote(); return;
+  }
+  let pick;
+  if (fam) {
+    const toks = fam.split(/[·\/,|]|\band\b/i).map(qnorm).filter((t) => t.length >= 3);
+    pick = own.filter((m) => { const mm = qnorm(m.model); if (brand && qnorm(m.brand).slice(0, 4) !== brand) return false;
+      return mm.length >= 3 && toks.some((t) => mm.includes(t) || t.includes(mm)); });
+    if (!pick.length) SQ.notice = "None of the machines on your account matches " + (params.get("b") ? params.get("b") + " " : "") + fam + ". Tick the machines you'd like quoted below, or contact us for a quote.";
+  } else {
+    pick = own.filter((m) => kitFor(m));
+    if (!pick.length) pick = own;
+  }
+  const noSix = [];
+  for (const m of pick) {
+    const k = kitFor(m), six = plan === "six" && k && k.six_fee != null;
+    if (plan === "six" && k && !six) noSix.push(machineName(m));
+    SQ.sel[m.id] = { plan: six ? "six" : "annual", remove: new Set() };
+  }
+  if (noSix.length) SQ.notice = (SQ.notice ? SQ.notice + " " : "") + "A 6-month service isn't offered for " + noSix.join(", ") + ", so the annual service is selected.";
+  SQ.open = true; renderServiceQuote();
+}
 function sqPartsOf(mid) {
   const s = SQ.sel[mid], k = kitFor(state.machines.find((x) => x.id === mid));
   if (!s || !k) return [];
@@ -2141,7 +2183,7 @@ function openServiceQuote(mid) {
   if (!SQ.sel[mid]) SQ.sel[mid] = { plan: "annual", remove: new Set() };
   SQ.open = true; renderServiceQuote();
 }
-function closeServiceQuote() { SQ.open = false; document.body.classList.remove("sq-lock"); $("#sqLayer")?.remove(); }
+function closeServiceQuote() { SQ.open = false; SQ.notice = ""; document.body.classList.remove("sq-lock"); $("#sqLayer")?.remove(); }
 function sqTotals() {
   let svc = 0, parts = 0, hrs = 0, n = 0;
   for (const [mid, s] of Object.entries(SQ.sel)) {
@@ -2209,7 +2251,8 @@ function renderServiceQuote() {
   layer.replaceChildren(el("div", { class: "sq-panel", role: "dialog", "aria-modal": "true", "aria-label": "Service quote" },
     el("div", { class: "sq-headrow" }, el("h2", {}, "Service quote"), el("button", { class: "btn ghost", type: "button", "aria-label": "Close", onclick: closeServiceQuote }, "✕")),
     el("p", { class: "muted small" }, "Each service is the labour for the job at our hourly rate plus the PM parts it needs. Tick more machines to service them on the same visit: there's one callout for the whole visit when we come to you. We create the quote and email it to you straight away."),
-    el("div", { class: "sq-list" }, ...list.map(machineBlock)),
+    SQ.notice ? el("p", { class: "sq-warn" }, SQ.notice) : null,
+    list.length ? el("div", { class: "sq-list" }, ...list.map(machineBlock)) : null,
     extras,
     el("label", { class: "f sq-note" }, el("span", { class: "small muted" }, "Anything we should know? (optional)"),
       el("textarea", { class: "field", rows: 2, maxlength: 1000, oninput: (e) => (SQ.note = e.target.value) }, SQ.note)),
@@ -2493,7 +2536,7 @@ function route() {
   // App-only logins have no machines or booking: send them to their first app.
   if (state.appsOnly && !state.staff && (state.fluteAccess || state.vectorAccess)) { location.replace(state.fluteAccess ? "/flute/" : "/vector/"); return; }
   const top = h.split("/")[0];
-  window.HDNav?.setActive(navHost(), top === "machine" || top === "add-machine" ? "machines" : top === "reports" ? "reports" : top === "kb" ? "intranet" : top === "tickets" ? "tickets" : top === "book" ? "contact" : top);
+  window.HDNav?.setActive(navHost(), top === "machine" || top === "add-machine" || top.startsWith("quote") ? "machines" : top === "reports" ? "reports" : top === "kb" ? "intranet" : top === "tickets" ? "tickets" : top === "book" ? "contact" : top);
   if (h === "book" || h.startsWith("book/")) { show("view-book"); renderBook(decodeURIComponent(h.slice(5))); }
   else if (h.startsWith("machine/")) { show("view-machine"); renderMachine(decodeURIComponent(h.slice(8))); }
   else if (h === "add-machine") { show("view-add"); renderAddMachine(); }
@@ -2503,6 +2546,7 @@ function route() {
   else if (h === "customers" && state.staff) { show("view-customers"); renderCustomers(); }
   else if (h === "service-kits" && state.staff) { show("view-kits"); renderKits(); }
   else if (h === "contact") { show("view-contact"); renderContact(); }
+  else if (h === "quote" || h.startsWith("quote/") || h.startsWith("quote?")) { show("view-machines"); renderMachines(); openQuoteFromLink(h); }
   else { show("view-machines"); renderMachines(); }
   window.scrollTo(0, 0);
 }
