@@ -515,7 +515,7 @@ async function renderMachine(id) {
           el("dt", {}, "Type"), el("dd", {}, [m.category, m.sub_category].filter(Boolean).join(" · ") || "—"),
           m.ink_set && el("dt", {}, "Ink set"), m.ink_set && el("dd", {}, m.ink_set),
           el("dt", {}, "Location"), el("dd", {}, m.location || m.site || "—"),
-          !state.hideSchedule && el("dt", {}, "Last service"), !state.hideSchedule && el("dd", {}, fmtDate(m.pm_last_done)),
+          !state.hideSchedule && el("dt", {}, "Last service"), !state.hideSchedule && lastServiceCell(m),
           !state.hideSchedule && el("dt", {}, "Next service due"), !state.hideSchedule && el("dd", {}, fmtDate(m.pm_next_due)),
           m.pm_interval_months && el("dt", {}, "Service interval"), m.pm_interval_months && el("dd", {}, "Every " + m.pm_interval_months + " months"),
           m.warranty_end && el("dt", {}, "Warranty until"), m.warranty_end && el("dd", {}, fmtDate(m.warranty_end)),
@@ -554,6 +554,18 @@ function fbInvLink(x) {
   return el("a", { class: "btn small" + (owing && !state.staff ? " primary" : ""), href, target: "_blank", rel: "noopener",
     title: state.staff ? "Open this invoice in FreshBooks" : "Opens your FreshBooks client area: sign in with this email address to see the full invoice" + (owing ? " and pay by card" : "") },
     owing && !state.staff ? "Pay now" : "View");
+}
+// Last service: the latest of the recorded service date, the last visit, and the latest service invoice for this machine.
+function lastServiceCell(m) {
+  const best = [m.pm_last_done, m.last_visit].filter(Boolean).sort().pop() || "";
+  const dd = el("dd", {}, best ? fmtDate(best) : "Not recorded yet");
+  (async () => {
+    const { data } = await sb.from(SR()).select("number,issued,kind,lines").eq("machine_id", m.id).neq("status", "draft").order("issued", { ascending: false }).limit(15);
+    const svc = (data || []).find((x) => x.kind === "service" || (x.lines || []).some((l) => /labou?r|hourly|day rate|service/i.test(String(l.code || ""))));
+    if (svc && svc.issued && String(svc.issued).slice(0, 10) >= best)
+      dd.replaceChildren(fmtDate(String(svc.issued).slice(0, 10)), el("span", { class: "muted small" }, " · invoice " + svc.number));
+  })().catch(() => {});
+  return dd;
 }
 function machineHistoryCard(m) {
   const tBox = el("div", { class: "stack" }, el("p", { class: "muted small" }, "Loading…"));
