@@ -1028,9 +1028,13 @@ const bkKind = () => bk.moving ? bk.moving.kind : (document.querySelector('input
 function bkModeUI() {
   const cons = !bk.moving && bkKind() === "consumables";
   $("#bkTimeHd").hidden = cons; $("#bkSlots").hidden = cons; if (cons) $("#bkPicked").hidden = true;
+  const svc = !bk.moving && bkKind() === "service" && canQuote();
   const tip = $("#bkConsTip");
   if (tip) {
-    tip.hidden = !cons;
+    tip.hidden = !(cons || svc);
+    if (svc) tip.replaceChildren(el("b", {}, "Want a fixed price first?"),
+      el("span", {}, "Get an instant quote for an ", el("a", { href: "#quote/annual" }, "annual service"), " or a ", el("a", { href: "#quote/six" }, "6-month service"),
+        ", emailed to you straight away with the labour and PM parts for your machines. Accept and pay the quote online, then come back here to book a time. Or just pick a time below and we'll quote when we're there."));
     if (cons) tip.replaceChildren(el("b", {}, "Get a price online first"),
       state.catAccess
         ? el("span", {}, "Browse the ", el("a", { href: "/catalogue/" }, "Parts Catalogue"), " for prices and part numbers for your machines. Buy straight from the catalogue with Buy online, or list what you need below and we'll send you a quote.")
