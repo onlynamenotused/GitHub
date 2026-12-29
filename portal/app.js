@@ -1056,7 +1056,7 @@ function bkModeUI() {
         ", emailed to you straight away with the labour and PM parts for your machines. Accept and pay the quote online, then come back here to book a time. Or just pick a time below and we'll quote when we're there."));
     if (cons) tip.replaceChildren(el("b", {}, "Get a price online first"),
       state.catAccess
-        ? el("span", {}, "Browse the ", el("a", { href: "/catalogue/" }, "Parts Catalogue"), " for prices and part numbers for your machines. Buy straight from the catalogue with Buy online, or list what you need below and we'll send you a quote.")
+        ? el("span", {}, "Browse the ", el("a", { href: "/catalogue/" }, "Parts Catalogue"), " for prices and part numbers for your machines, and use Create a quote there to get a quote emailed to you straight away. Or list what you need below and we'll send you a quote.")
         : el("span", {}, "The Parts Catalogue shows prices and part numbers online. Ask us to turn it on for your account, or list what you need below and we'll send you a quote."));
   }
   $("#bkDescLbl").textContent = cons ? "What items do you need? (ink colours and sizes, cleaning kits, wipers, blades, part numbers if you have them, and quantities)"
