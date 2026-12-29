@@ -269,6 +269,7 @@ function renderMachines() {
       (state.clients.length > 1 || state.staff) ? el("span", { class: "small cust" }, clientName(m.client_id)) : null,
       el("span", { class: "muted small" }, m.location || m.site || ""),
       s.label ? el("span", { class: "pill " + s.cls }, s.label + (m.pm_next_due ? " · " + fmtDate(m.pm_next_due) : "")) : null,
+      !state.hideSchedule && !state.staff ? intervalChip(m) : null,
       m.added_via === "portal" && m.desk_seen === false ? el("span", { class: "muted small" }, "Added by you · we'll check the details") : null,
       filesFor(m).length ? el("span", { class: "muted small" }, "📄 " + filesFor(m).length + " parameter/log file" + (filesFor(m).length > 1 ? "s" : "")) : null,
       state.staff || (isVendorOnly() && !isOwnMachine(m)) ? null : el("span", { class: "mbook", role: "link", title: "Book a service or log a job for this machine",
@@ -278,6 +279,49 @@ function renderMachines() {
         onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openServiceQuote(m.id); } } }, "Quote me") : null
     );
   }));
+}
+
+// ---------- service interval (customer can change it) ----------
+function ivText(n) { n = +n; return n === 12 ? "12 months (annual)" : n === 6 ? "6 months" : n === 1 ? "month" : n + " months"; }
+function canSetInterval(m) { return !state.staff && !state.hideSchedule && isOwnMachine(m) && m.status === "active"; }
+function intervalChip(m) {
+  const can = canSetInterval(m);
+  const txt = m.pm_interval_months ? "Service every " + ivText(m.pm_interval_months) : "No service interval set";
+  return el("span", { class: "ivchip" + (m.pm_interval_months ? "" : " none"), role: can ? "link" : null, tabindex: can ? 0 : null,
+    title: can ? "Change how often this machine is serviced" : null,
+    onclick: can ? (e) => { e.stopPropagation(); state.focusInterval = true; location.hash = "#machine/" + encodeURIComponent(m.id); } : null,
+    onkeydown: can ? (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); state.focusInterval = true; location.hash = "#machine/" + encodeURIComponent(m.id); } } : null },
+    "⟳ " + txt, can ? el("span", { class: "ivedit" }, m.pm_interval_months ? "Change" : "Set") : null);
+}
+function intervalEditor(m) {
+  const cur = m.pm_interval_months || "";
+  const inp = el("input", { class: "field", type: "number", min: 1, max: 120, step: 1, value: cur, inputmode: "numeric", "aria-label": "Service interval in months", style: "width:90px" });
+  const msg = el("span", { class: "msg small", role: "status" });
+  const save = el("button", { class: "btn small primary", type: "button" }, "Save");
+  const preview = () => {
+    const n = parseInt(inp.value, 10);
+    if (!n || n < 1 || n > 120) { msg.className = "msg small err"; msg.textContent = inp.value ? "Enter 1 to 120 months." : ""; save.disabled = true; return; }
+    save.disabled = n === +cur; msg.className = "muted small";
+    msg.textContent = n === +cur ? "" : "Next service would be due " + fmtDate(addMonths(m.pm_last_done || new Date().toISOString().slice(0, 10), n));
+  };
+  inp.addEventListener("input", preview);
+  const presets = el("span", { class: "ivpresets" }, ...[3, 6, 12, 18, 24].map((n) => el("button", { class: "btn small" + (+cur === n ? " on" : ""), type: "button", onclick: () => { inp.value = n; preview(); } }, n + " mo")));
+  save.addEventListener("click", async () => {
+    const n = parseInt(inp.value, 10); save.disabled = true; msg.className = "muted small"; msg.textContent = "Saving…";
+    const { data, error } = await sb.rpc("portal_set_interval", { p_machine: m.id, p_months: n });
+    if (error) { msg.className = "msg small err"; msg.textContent = error.message; save.disabled = false; return; }
+    Object.assign(m, data); const x = state.machines.find((y) => y.id === m.id); if (x) Object.assign(x, data);
+    state.flash = "Service interval changed to every " + ivText(n) + ". Next service due " + fmtDate(data.pm_next_due) + ".";
+    renderMachine(m.id);
+  });
+  preview();
+  const box = el("dd", { class: "ivbox" },
+    el("div", { class: "ivrow" }, el("b", {}, m.pm_interval_months ? "Every " + ivText(m.pm_interval_months) : "Not set")),
+    el("div", { class: "ivrow" }, el("span", { class: "small" }, "Service every"), inp, el("span", { class: "small" }, "months"), save),
+    presets, msg,
+    el("div", { class: "muted small" }, "Set any interval that suits how hard the machine works. The next due date is worked out from the last service."));
+  if (state.focusInterval) { state.focusInterval = false; setTimeout(() => { box.scrollIntoView({ block: "center", behavior: "smooth" }); inp.focus(); }, 50); }
+  return box;
 }
 
 // ---------- parameter & log files ----------
@@ -521,7 +565,8 @@ async function renderMachine(id) {
           el("dt", {}, "Location"), el("dd", {}, m.location || m.site || "—"),
           !state.hideSchedule && el("dt", {}, "Last service"), !state.hideSchedule && lastServiceCell(m),
           !state.hideSchedule && el("dt", {}, "Next service due"), !state.hideSchedule && el("dd", {}, fmtDate(m.pm_next_due)),
-          m.pm_interval_months && el("dt", {}, "Service interval"), m.pm_interval_months && el("dd", {}, "Every " + m.pm_interval_months + " months"),
+          (m.pm_interval_months || canSetInterval(m)) && el("dt", {}, "Service interval"),
+          (m.pm_interval_months || canSetInterval(m)) && (canSetInterval(m) ? intervalEditor(m) : el("dd", {}, el("span", { class: "ivchip" }, "Every " + ivText(m.pm_interval_months)))),
           m.warranty_end && el("dt", {}, "Warranty until"), m.warranty_end && el("dd", {}, fmtDate(m.warranty_end)),
           m.added_via === "portal" && el("dt", {}, "Added"), m.added_via === "portal" && el("dd", {}, m.desk_seen === false ? "By you, waiting for us to check" : "By you, checked by Highway Digital")
         ),
