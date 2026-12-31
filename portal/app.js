@@ -775,7 +775,7 @@ async function renderMachine(id) {
 
 /* Machine page: open and recent service desk tickets for this machine, and its FreshBooks invoices.
    What each login sees is limited by the database (customers: theirs; vendors: billed to them; staff: all). */
-const T_STATUS = { new: ["New", "soon"], scheduled: ["Scheduled", "soon"], "in-progress": ["In progress", "soon"], waiting: ["Waiting", "soon"], quote: ["Quote", "soon"], completed: ["Completed", "ok"], invoiced: ["Invoiced", "ok"] };
+const T_STATUS = { new: ["New", "soon"], scheduled: ["Scheduled", "soon"], "in-progress": ["In progress", "soon"], waiting: ["Waiting", "soon"], quote: ["Quote", "soon"], completed: ["Completed", "ok"], invoiced: ["Invoiced", "ok"], closed: ["Closed", "none"] };
 /* Open an invoice in FreshBooks: staff go straight to it; customers and vendors to their FreshBooks client area. */
 function fbInvLink(x) {
   const fid = String(x.id || "").replace(/^fbinv-/, "");
@@ -2133,7 +2133,7 @@ function deskReport(jobs, fleet) {
   const age = (j) => days(j.created || j.date, today);
   const count = (arr, fn) => { const m = new Map(); for (const x of arr) { const k = fn(x) || "—"; m.set(k, (m.get(k) || 0) + 1); } return [...m.entries()].sort((a, b) => b[1] - a[1]); };
   const sum = (arr, fn) => { const m = new Map(); for (const x of arr) { const k = fn(x) || "—"; const v = m.get(k) || { n: 0, s: 0 }; v.n++; v.s += x.amount; m.set(k, v); } return [...m.entries()].sort((a, b) => b[1].s - a[1].s); };
-  const STN = { new: "New", scheduled: "Scheduled", "in-progress": "In progress", waiting: "Waiting on parts / customer", quote: "Quote", completed: "Completed", invoiced: "Invoiced" };
+  const STN = { new: "New", scheduled: "Scheduled", "in-progress": "In progress", waiting: "Waiting on parts / customer", quote: "Quote", completed: "Completed", invoiced: "Invoiced", closed: "Closed (quote expired)" };
   const TYN = (j) => j.subtype === "installation" ? "Installation" : j.subtype === "pm" ? "PM service" : ({ incident: "Incident", request: "Request", problem: "Problem" }[j.type] || j.type);
   const mini = (title, rows, csvName, head) => el("div", { class: "card" },
     el("div", { class: "bhead" }, el("h2", {}, title), csvName ? dlMenu(csvName, () => [head, ...rows.map((r) => r.map((c) => (c && c.textContent != null ? c.textContent : c)))]) : null),
@@ -2319,7 +2319,7 @@ async function renderSupervisorsAdmin(host) {
 
 // ---------- all jobs for the account: open jobs on My machines, and exports ----------
 const JOB_OPEN = (s) => !["completed", "invoiced", "cancelled"].includes(s);
-const TSTAT = { new: "Logged", scheduled: "Scheduled", "in-progress": "In progress", waiting: "Waiting on parts / info", quote: "Quote sent", completed: "Completed", invoiced: "Completed" };
+const TSTAT = { new: "Logged", scheduled: "Scheduled", "in-progress": "In progress", waiting: "Waiting on parts / info", quote: "Quote sent", completed: "Completed", invoiced: "Completed", closed: "Closed" };
 const jobKind = (t) => t.subtype === "installation" ? "Installation" : t.subtype === "pm" ? "Scheduled service" : t.type === "incident" ? "Fault or repair" : "Request";
 const kindName = (k) => ({ service: "Service visit", install: "Installation", parts: "Parts", fault: "Fault or repair", other: "Request" }[k] || k || "");
 function labourField(desc, label) {
