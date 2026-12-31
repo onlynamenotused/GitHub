@@ -62,6 +62,7 @@ main{padding-block:24px 48px;min-height:60vh}
 .pill.soon{background:var(--warn-soft);color:var(--warn)}
 .pill.over{background:var(--bad-soft);color:var(--bad)}
 .pill.none{background:var(--sunk);color:var(--muted)}
+.pill.managed{background:rgba(37,99,235,.12);color:#2563eb}
 .back{margin-bottom:12px}
 .detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
 @media (max-width:760px){.detail{grid-template-columns:1fr}}

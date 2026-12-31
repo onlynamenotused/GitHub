@@ -29,6 +29,7 @@ function fmtDate(d) {
 }
 function pmStatus(m) {
   if (state.hideSchedule) return { cls: "none", label: "" };   // vendor logins: service schedules aren't set up for them yet
+  if (m.managed_by) return { cls: "managed", label: "Service arranged by " + m.managed_by };   // MANAGED: vendor arranges service, no schedule tracked
   if (!m.pm_next_due) return { cls: "none", label: "No service schedule" };
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const due = new Date(m.pm_next_due + "T00:00:00");
@@ -140,6 +141,7 @@ async function loadCore() {
   // Vendor logins (e.g. Mimaki) don't see service schedule dates: they aren't set up correctly for vendors yet.
   state.hideSchedule = !s.data && (state.supervisors || []).length > 0 && state.supervisors.every((x) => x.scope === "invoiced");
   if (state.hideSchedule) for (const x of state.machines) { x.pm_next_due = null; x.pm_last_done = null; x.pm_interval_months = null; }
+  if (!state.staff && s.data !== true) for (const x of state.machines) if (x.managed_by) { x.pm_next_due = null; x.pm_interval_months = null; }   // MANAGED: the vendor arranges service
   state.kbAccess = k.data === true; state.staff = s.data === true;
   state.catAccess = g.data === true;
   state.intranet = it.data === true;
@@ -437,6 +439,7 @@ function cleaningCard(m) {
 function ivText(n) { n = +n; return n === 12 ? "12 months (annual)" : n === 6 ? "6 months" : n === 1 ? "month" : n + " months"; }
 function canSetInterval(m) { return !state.staff && !state.hideSchedule && isOwnMachine(m) && m.status === "active"; }
 function intervalChip(m) {
+  if (m.managed_by) return el("span", { class: "ivchip none", title: "Service for this machine is arranged by " + m.managed_by }, "Service arranged by " + m.managed_by);
   const can = canSetInterval(m);
   const txt = m.pm_interval_months ? "Service every " + ivText(m.pm_interval_months) : "No service interval set";
   const go = (e) => { e.preventDefault(); e.stopPropagation(); openIntervalWindow(m); };
