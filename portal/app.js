@@ -1343,9 +1343,9 @@ function bkModeUI() {
         ? el("span", {}, "Browse the ", el("a", { href: "/catalogue/" }, "Parts Catalogue"), " and use the Quote function to get an estimate emailed to you straight away. Or list what you need below and we'll send you a quote.")
         : el("span", {}, "The Parts Catalogue shows prices and part numbers online. Ask us to turn it on for your account, or list what you need below and we'll send you a quote."));
   }
-  $("#bkDescLbl").textContent = cons ? "What items do you need? (ink colours and sizes, cleaning kits, wipers, blades, part numbers if you have them, and quantities)"
+  $("#bkDescLbl").textContent = cons ? "What items do you need? (parts, cleaning kits, wipers, blades, part numbers if you have them, and quantities)"
     : "What's happening? (error codes, symptoms, anything we should bring)";
-  $("#bkDesc").placeholder = cons ? "e.g. 2 x LUS-170 Cyan 1L, 1 x cleaning kit, 10 wipers" : "";
+  $("#bkDesc").placeholder = "";
   $("#bkSubmit").textContent = cons ? "Send order request" : "Book this time";
   if (cons) $("#bkSubmit").disabled = false;
   return cons;
