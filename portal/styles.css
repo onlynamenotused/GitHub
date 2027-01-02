@@ -154,7 +154,29 @@ select.field{color:var(--fg);background:var(--surface)}
 .kinds legend{font-size:13px;color:var(--muted);padding:0 4px}
 .kinds label{display:flex;gap:8px;align-items:center;cursor:pointer}
 .kinds input{accent-color:var(--accent)}
-.slots{display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto;padding-right:4px}
+.slots{display:flex;flex-direction:column;gap:8px}
+.bknote{margin:0 0 4px}
+.bkpick{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:640px){.bkpick{grid-template-columns:1fr}}
+.bkcal{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.calhd{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.calhd .btn{min-width:34px;padding:4px 10px;font-size:18px;line-height:1}
+.calgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.cwd{text-align:center;padding:2px 0}
+.cday{border:1px solid transparent;background:none;color:var(--muted);border-radius:8px;height:42px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font:600 14px var(--body);padding:0}
+.cday.blank{visibility:hidden}
+.cday.free{background:var(--sunk);color:var(--fg);border-color:var(--line);cursor:pointer}
+.cday.free:hover{border-color:var(--accent)}
+.cday.out{opacity:.35}
+.cday.today .dn{text-decoration:underline}
+.cday .dd{font-size:7px;letter-spacing:1px;color:var(--accent);line-height:1}
+.cday[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.cday[aria-pressed=true] .dd{color:var(--accent-ink)}
+.calkey{margin:0}
+.bktimes{display:flex;flex-direction:column;gap:10px;min-width:0}
+.tday{font-weight:700;font-size:16px}
+.tgrp{display:flex;flex-direction:column;gap:6px}
+.tlbl{text-transform:uppercase;letter-spacing:.06em;font-size:11px}
 .sday{display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px}
 .sdate{min-width:110px;font-weight:600}
 .stimes{display:flex;gap:8px;flex-wrap:wrap}

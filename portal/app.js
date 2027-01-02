@@ -1337,7 +1337,7 @@ function bkModeUI() {
     tip.hidden = !(cons || svc);
     if (svc) tip.replaceChildren(el("b", {}, "Want a fixed price first?"),
       el("span", {}, "Get an instant quote for an ", el("a", { href: "#quote/annual" }, "annual service"), " or a ", el("a", { href: "#quote/six" }, "6-month service"),
-        ", emailed to you straight away with the labour and PM parts for your machines. Accept and pay the quote online, then come back here to book a time. Or just pick a time below and we'll quote when we're there."));
+        ", emailed to you straight away with the labour and PM parts for your machines. Accept the quote online, then come back here to book a time. Or just pick a time below and we'll quote when we're there."));
     if (cons) tip.replaceChildren(el("b", {}, "Get a price online first"),
       state.catAccess
         ? el("span", {}, "Browse the ", el("a", { href: "/catalogue/" }, "Parts Catalogue"), " for prices and part numbers for your machines, and use Create a quote there to get a quote emailed to you straight away. Or list what you need below and we'll send you a quote.")
@@ -1350,39 +1350,113 @@ function bkModeUI() {
   if (cons) $("#bkSubmit").disabled = false;
   return cons;
 }
+/* Free times: every weekday, any half-hour start from 8:00am to 1:00pm that doesn't clash with a job or calendar entry, up to 12 months ahead. */
+const BK_FIRST = 8 * 60, BK_LAST = 13 * 60, BK_STEP = 30;
+const ymd = (d) => d.toISOString().slice(0, 10);
+const addD = (k, n) => { const d = new Date(k + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return ymd(d); };
+const perthIso = (k, m) => new Date(`${k}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+08:00`).toISOString();
+const dowOf = (k) => new Date(k + "T00:00:00Z").getUTCDay();   // 0 Sun … 6 Sat
 async function loadSlots() {
   if (bkModeUI()) return;
   const box = $("#bkSlots");
-  bk.slot = null; $("#bkSubmit").disabled = true; $("#bkPicked").hidden = true;
+  bk.slot = null; bk.day = null; $("#bkSubmit").disabled = true; $("#bkPicked").hidden = true;
   box.replaceChildren(el("p", { class: "muted small" }, "Loading available times…"));
-  let since = new Date(Date.now() + 12 * 3600e3).toISOString(), notice = null;
+  const minStart = Date.now() + 12 * 3600e3;
+  let firstDay = perthDate(new Date(minStart).toISOString()), notice = null;
   if (bkKind() === "service") {
     const first = await earliestService();
     if (first) {
-      const from = new Date(first + "T00:00:00+08:00").toISOString();
-      if (from > since) since = from;
-      notice = el("p", { class: "muted small", style: "grid-column:1/-1;margin:0 0 6px" }, "Scheduled services need at least 5 business days' notice so we can have parts on hand. The first day you can book is ",
+      if (first > firstDay) firstDay = first;
+      notice = el("p", { class: "muted small bknote" }, "Scheduled services need at least 5 business days' notice so we can have parts on hand. The first day you can book is ",
         el("b", {}, new Date(first + "T12:00:00+08:00").toLocaleDateString("en-AU", { timeZone: PERTH, weekday: "long", day: "numeric", month: "long" })), ".");
     }
   }
-  const { data, error } = await sb.from("portal_slots").select("slot_start,slot_end").eq("hours", KIND_HOURS[bkKind()]).gt("slot_start", since).order("slot_start").limit(40);
-  if (error) { box.replaceChildren(el("p", { class: "msg err" }, "Couldn't load available times. Please try again shortly.")); return; }
-  if (!data.length) {
+  const today = perthDate(new Date().toISOString());
+  let lastDay = addD(today, 365);
+  const [meta, busyQ] = await Promise.all([
+    sb.from("portal_busy_meta").select("v").eq("k", "cover_to").maybeSingle(),
+    sb.from("portal_busy").select("busy_start,busy_end,booking_id").gt("busy_end", new Date().toISOString()).order("busy_start").limit(5000)
+  ]);
+  if (busyQ.error) { box.replaceChildren(el("p", { class: "msg err" }, "Couldn't load available times. Please try again shortly.")); return; }
+  const cover = meta.data && meta.data.v;
+  if (cover && cover < lastDay) lastDay = cover;
+  if (!cover || lastDay < firstDay) {
     box.replaceChildren(...[notice, el("p", { class: "muted" }, "No online times are available right now. Please call ", el("a", { href: "tel:1300880815" }, "1300 880 815"),
       " or email ", el("a", { href: "mailto:" + cfg.contactEmail }, cfg.contactEmail), " and we'll find a time.")].filter(Boolean));
     return;
   }
-  const days = new Map();
-  for (const s of data) { const k = dayKey(s.slot_start); if (!days.has(k)) days.set(k, []); days.get(k).push(s); }
-  box.replaceChildren(...(notice ? [notice] : []), ...[...days.values()].map((list) => el("div", { class: "sday" },
-    el("div", { class: "sdate" }, fmtWhen(list[0].slot_start, { weekday: "short", day: "numeric", month: "short" })),
-    el("div", { class: "stimes" }, ...list.map((s) => el("button", { type: "button", class: "slot", "aria-pressed": "false", onclick: (e) => {
-      for (const b of box.querySelectorAll(".slot")) b.setAttribute("aria-pressed", "false");
-      e.currentTarget.setAttribute("aria-pressed", "true");
+  const mins = Math.round(KIND_HOURS[bkKind()] * 60);
+  const busy = busyQ.data.filter((b) => !(bk.moving && b.booking_id === bk.moving.id)).map((b) => [Date.parse(b.busy_start), Date.parse(b.busy_end)]);
+  const cache = new Map();
+  const freeOn = (k) => {
+    if (cache.has(k)) return cache.get(k);
+    const out = [], dw = dowOf(k);
+    if (dw >= 1 && dw <= 5 && k >= firstDay && k <= lastDay) {
+      for (let m = BK_FIRST; m <= BK_LAST; m += BK_STEP) {
+        const s = Date.parse(perthIso(k, m)), e = s + mins * 60e3;
+        if (s < minStart) continue;
+        if (busy.some(([a, b]) => a < e && b > s)) continue;
+        out.push({ slot_start: new Date(s).toISOString(), slot_end: new Date(e).toISOString() });
+      }
+    }
+    cache.set(k, out); return out;
+  };
+  // Open on the month of the first day that has a free time.
+  let open = firstDay; for (let i = 0; i < 400 && open <= lastDay && !freeOn(open).length; i++) open = addD(open, 1);
+  if (open > lastDay) open = firstDay;
+  bk.month = bk.month && bk.month >= firstDay.slice(0, 7) && bk.month <= lastDay.slice(0, 7) ? bk.month : open.slice(0, 7);
+
+  const cal = el("div", { class: "bkcal" }), times = el("div", { class: "bktimes" });
+  const pickDay = (k) => {
+    bk.day = k; bk.slot = null; $("#bkSubmit").disabled = true; $("#bkPicked").hidden = true;
+    for (const c of cal.querySelectorAll(".cday")) c.setAttribute("aria-pressed", c.dataset.k === k ? "true" : "false");
+    const list = freeOn(k);
+    const when = new Date(k + "T12:00:00+08:00").toLocaleDateString("en-AU", { timeZone: PERTH, weekday: "long", day: "numeric", month: "long" });
+    const pick = (s, btn) => {
+      for (const b of times.querySelectorAll(".slot")) b.setAttribute("aria-pressed", "false");
+      btn.setAttribute("aria-pressed", "true");
       bk.slot = s; $("#bkSubmit").disabled = false;
       const p = $("#bkPicked"); p.hidden = false;
-      p.textContent = "Selected: " + fmtWhen(s.slot_start, { weekday: "long", day: "numeric", month: "long" }) + ", " + timeLbl(s.slot_start) + " to " + timeLbl(s.slot_end);
-    } }, timeLbl(s.slot_start)))))));
+      p.textContent = "Selected: " + when + ", " + timeLbl(s.slot_start) + " to about " + timeLbl(s.slot_end);
+    };
+    const am = list.filter((s) => Date.parse(s.slot_start) < Date.parse(perthIso(k, 12 * 60))), pm = list.filter((s) => !am.includes(s));
+    const grp = (lbl, l) => l.length ? el("div", { class: "tgrp" }, el("span", { class: "tlbl muted small" }, lbl),
+      el("div", { class: "stimes" }, ...l.map((s) => el("button", { type: "button", class: "slot", "aria-pressed": "false", onclick: (e) => pick(s, e.currentTarget) }, timeLbl(s.slot_start))))) : null;
+    times.replaceChildren(el("div", { class: "tday" }, when),
+      ...(list.length ? [grp("Morning", am), grp("Midday", pm)].filter(Boolean) : [el("p", { class: "muted small" }, "No free start times on this day. Please pick another day.")]),
+      el("p", { class: "muted small" }, `Start times are between 8:00am and 1:00pm. ${KIND_LABEL[bkKind()] || "The visit"} visits are allowed about ${KIND_HOURS[bkKind()]} hours.`));
+  };
+  const drawMonth = () => {
+    const [y, mo] = bk.month.split("-").map(Number);
+    const first = `${bk.month}-01`, dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    const title = new Date(Date.UTC(y, mo - 1, 15)).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
+    const prevM = ymd(new Date(Date.UTC(y, mo - 2, 1))).slice(0, 7), nextM = ymd(new Date(Date.UTC(y, mo, 1))).slice(0, 7);
+    const canPrev = prevM >= firstDay.slice(0, 7), canNext = nextM <= lastDay.slice(0, 7);
+    const cells = [];
+    let lead = dowOf(first) - 1; if (lead < 0 || lead > 4) lead = 0;   // month starts on a weekend → first cell is Monday
+    for (let i = 0; i < lead; i++) cells.push(el("span", { class: "cday blank" }));
+    let freeDays = 0;
+    for (let d = 1; d <= dim; d++) {
+      const k = `${bk.month}-${String(d).padStart(2, "0")}`, dw = dowOf(k);
+      if (dw === 0 || dw === 6) continue;
+      const n = freeOn(k).length, past = k < firstDay || k > lastDay;
+      if (n) freeDays++;
+      cells.push(el("button", { type: "button", class: "cday" + (n ? " free" : "") + (past ? " out" : "") + (k === today ? " today" : ""), "data-k": k, disabled: !n, "aria-pressed": bk.day === k ? "true" : "false",
+        title: n ? `${n} free start time${n === 1 ? "" : "s"}` : (past ? "Not bookable" : "Fully booked"), onclick: () => pickDay(k) },
+        el("span", { class: "dn" }, String(d)), n ? el("span", { class: "dd" }, n >= 6 ? "●●" : "●") : null));
+    }
+    cal.replaceChildren(
+      el("div", { class: "calhd" },
+        el("button", { type: "button", class: "btn ghost small", disabled: !canPrev, "aria-label": "Previous month", onclick: () => { bk.month = prevM; drawMonth(); } }, "‹"),
+        el("b", {}, title),
+        el("button", { type: "button", class: "btn ghost small", disabled: !canNext, "aria-label": "Next month", onclick: () => { bk.month = nextM; drawMonth(); } }, "›")),
+      el("div", { class: "calgrid" }, ...["Mon", "Tue", "Wed", "Thu", "Fri"].map((w) => el("span", { class: "cwd muted small" }, w)), ...cells),
+      el("p", { class: "muted small calkey" }, freeDays ? "Days with a dot have free times. Pick a day to see them." : "No free days this month. Try the next month."));
+    if (bk.day && bk.day.startsWith(bk.month)) pickDay(bk.day);
+    else if (!bk.day) { const f = cells.find((c) => c.classList && c.classList.contains("free")); if (f) pickDay(f.dataset.k); else times.replaceChildren(); }
+  };
+  box.replaceChildren(...(notice ? [notice] : []), el("div", { class: "bkpick" }, cal, times));
+  drawMonth();
 }
 async function loadBookings() {
   const box = $("#bkList");
