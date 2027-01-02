@@ -319,6 +319,7 @@ table.billing td.act{text-align:right;white-space:nowrap}
 .sq-parts th:nth-child(4),.sq-parts td:nth-child(4){width:120px}
 .sq-parts td:nth-child(2){overflow-wrap:anywhere}
 .sq-parts tr.off td:nth-child(n+2){opacity:.45;text-decoration:line-through}
+.sq-parts tr.opt-off td:nth-child(n+2){opacity:.7}
 .tbl .n,.sq-parts .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
 .sq-extras h3{margin:4px 0 6px;font:600 16px var(--display)}

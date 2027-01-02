@@ -2661,7 +2661,7 @@ function renderServiceQuote() {
         el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, "Part"), el("th", { class: "n" }, "Qty"), el("th", { class: "n" }, "Ex GST"))),
         el("tbody", {}, ...parts.map((p) => {
           const inc = !s.remove.has(p.pn);
-          return el("tr", { class: inc ? "" : "off" },
+          return el("tr", { class: inc ? "" : (p.opt ? "opt-off" : "off") },   // an untaken option isn't "removed", so no strike-through
             el("td", {}, el("input", { type: "checkbox", checked: inc, "aria-label": "Include " + p.name, onchange: (e) => { e.target.checked ? s.remove.delete(p.pn) : s.remove.add(p.pn); renderServiceQuote(); } })),
             el("td", {}, p.opt ? el("span", { class: "pill soon", style: "margin-right:6px" }, "Option") : null, p.name, el("div", { class: "muted small mono" }, [p.pn, p.note].filter(Boolean).join(" · "))),
             el("td", { class: "n" }, p.qty || 1),
