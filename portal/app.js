@@ -249,19 +249,19 @@ function renderMachines() {
   if (!list.length) { $("#machineHint").hidden = true; box.replaceChildren(el("div", { class: "empty" }, "No machines match that search.")); return; }
   renderBilling();
   $("#machineHint").hidden = true;   // the hint now lives in the (i) on each machine card
+  /* One compact bar: service quote buttons (gold) and, where a PM kit is on file, prepay buttons (green). */
   let qb = $("#quoteBar");
   if (!qb) { qb = el("div", { id: "quoteBar", class: "quotebar" }); $("#machineHint").before(qb); }
+  const oldPc = $("#prepayCard"); if (oldPc) oldPc.remove();
+  const canPp = canQuote() && state.machines.some((m) => isOwnMachine(m) && kitFor(m));
   qb.hidden = !(canQuote() && state.machines.some(isOwnMachine));
-  let pc = $("#prepayCard");
-  if (!pc) { pc = el("div", { id: "prepayCard", class: "prepay" }); qb.after(pc); }
-  pc.hidden = !(canQuote() && state.machines.some((m) => isOwnMachine(m) && kitFor(m)));
-  if (!pc.hidden) pc.replaceChildren(
-    el("div", {}, el("b", { class: "pp-tag" }, "Prepay and Save " + PREPAY_PCT + "%"), " ", el("span", { class: "pp-limited" }, "Limited time only"),
-      el("p", {}, el("b", {}, "For a limited time only: "), "pay for your annual or 6-month service in advance and save " + PREPAY_PCT + "% on the labour and PM parts. Book it for a date at least 3 months from today and pay the invoice now; the callout is at the normal rate.")),
-    el("span", { class: "qbtns" }, el("a", { class: "btn small primary", href: "#prepay/annual" }, "Prepay annual service"), el("a", { class: "btn small", href: "#prepay/six" }, "Prepay 6-month service")));
   if (!qb.hidden) qb.replaceChildren(
-    el("span", {}, el("b", {}, "Get a service quote"), " for your machines' service and PM parts, emailed to you straight away:"),
-    el("span", { class: "qbtns" }, el("a", { class: "btn small primary", href: "#quote/annual" }, "Annual service"), el("a", { class: "btn small", href: "#quote/six" }, "6-month service")));
+    el("div", { class: "qgrp" }, el("b", { class: "qlbl" }, "Service quote"),
+      el("a", { class: "btn small primary", href: "#quote/annual" }, "Annual service"), el("a", { class: "btn small primary", href: "#quote/six" }, "6-month service")),
+    canPp ? el("div", { class: "qgrp" }, el("b", { class: "qlbl pp" }, "Prepay & save " + PREPAY_PCT + "%"),
+      el("a", { class: "btn small ppbtn", href: "#prepay/annual" }, "Prepay annual service"), el("a", { class: "btn small ppbtn", href: "#prepay/six" }, "Prepay 6-month service")) : null,
+    el("p", { class: "qnote" }, "Quotes for your machines' service and PM parts are emailed to you straight away.",
+      canPp ? " Prepay (limited time only): book a date at least 3 months from today and pay the invoice now to save " + PREPAY_PCT + "% on labour and PM parts; the callout is at the normal rate." : ""));
   const tipFor = (m) => state.staff ? "Tap a machine to see its details, service history and files."
     : (isVendorOnly() && !isOwnMachine(m)) ? "Tap a machine to see its details and service history."
     : isVendorOnly() ? "Tap a machine to see its details and service history. Press Book to book a service or log a job for it."
