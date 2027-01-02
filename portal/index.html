@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=League+Spartan:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="styles.css?v=65">
+<link rel="stylesheet" href="styles.css?v=66">
 <link rel="stylesheet" href="nav.css?v=41">
 <link rel="icon" href="favicon.ico">
 <script src="config.js?v=35"></script>
@@ -62,8 +62,6 @@
   <section id="view-machines" hidden>
     <div class="head">
       <div class="mtitle"><h1 id="clientTitle">My machines</h1><div id="stats" class="stats"></div></div>
-      <span id="exportHost"></span>
-      <a id="addMachineBtn" class="btn primary" href="#add-machine" hidden>+ Add a machine</a>
     </div>
     <div id="mFilter" class="mfilter" role="search">
       <input id="machineSearch" class="field msearch" type="search" placeholder="🔍 Search model, serial, site or customer" aria-label="Search machines">
@@ -72,6 +70,7 @@
       <select id="mfModel" class="field" aria-label="Filter by model"></select>
       <button id="mfClear" class="btn ghost small" type="button" hidden>Clear</button>
       <span id="mfCount" class="muted small"></span>
+      <span class="mfacts"><span id="exportHost"></span><a id="addMachineBtn" class="btn primary small" href="#add-machine" hidden>+ Add a machine</a></span>
     </div>
     <section id="openJobs" class="card openjobs" hidden></section>
     <p id="machineHint" class="mhint" hidden><b>Tap a machine</b> to see its details, service history, manuals and parts. Press <b>Book</b> to book a service or log a job for it, or <b>Quote me</b> to get a service quote emailed to you straight away (tick more machines to service them on one callout).</p>
