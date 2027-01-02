@@ -1352,10 +1352,10 @@ function bkModeUI() {
 }
 /* Free times: every weekday, any half-hour start from 8:00am to 1:00pm that doesn't clash with a job or calendar entry, up to 12 months ahead. */
 const BK_FIRST = 8 * 60, BK_LAST = 13 * 60, BK_STEP = 30;
-const ymd = (d) => d.toISOString().slice(0, 10);
-const addD = (k, n) => { const d = new Date(k + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return ymd(d); };
-const perthIso = (k, m) => new Date(`${k}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+08:00`).toISOString();
-const dowOf = (k) => new Date(k + "T00:00:00Z").getUTCDay();   // 0 Sun … 6 Sat
+const bkYmd = (d) => d.toISOString().slice(0, 10);
+const bkAddD = (k, n) => { const d = new Date(k + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return bkYmd(d); };
+const bkIso = (k, m) => new Date(`${k}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00+08:00`).toISOString();
+const bkDow = (k) => new Date(k + "T00:00:00Z").getUTCDay();   // 0 Sun … 6 Sat
 async function loadSlots() {
   if (bkModeUI()) return;
   const box = $("#bkSlots");
@@ -1372,7 +1372,7 @@ async function loadSlots() {
     }
   }
   const today = perthDate(new Date().toISOString());
-  let lastDay = addD(today, 365);
+  let lastDay = bkAddD(today, 365);
   const [meta, busyQ] = await Promise.all([
     sb.from("portal_busy_meta").select("v").eq("k", "cover_to").maybeSingle(),
     sb.from("portal_busy").select("busy_start,busy_end,booking_id").gt("busy_end", new Date().toISOString()).order("busy_start").limit(5000)
@@ -1390,10 +1390,10 @@ async function loadSlots() {
   const cache = new Map();
   const freeOn = (k) => {
     if (cache.has(k)) return cache.get(k);
-    const out = [], dw = dowOf(k);
+    const out = [], dw = bkDow(k);
     if (dw >= 1 && dw <= 5 && k >= firstDay && k <= lastDay) {
       for (let m = BK_FIRST; m <= BK_LAST; m += BK_STEP) {
-        const s = Date.parse(perthIso(k, m)), e = s + mins * 60e3;
+        const s = Date.parse(bkIso(k, m)), e = s + mins * 60e3;
         if (s < minStart) continue;
         if (busy.some(([a, b]) => a < e && b > s)) continue;
         out.push({ slot_start: new Date(s).toISOString(), slot_end: new Date(e).toISOString() });
@@ -1402,7 +1402,7 @@ async function loadSlots() {
     cache.set(k, out); return out;
   };
   // Open on the month of the first day that has a free time.
-  let open = firstDay; for (let i = 0; i < 400 && open <= lastDay && !freeOn(open).length; i++) open = addD(open, 1);
+  let open = firstDay; for (let i = 0; i < 400 && open <= lastDay && !freeOn(open).length; i++) open = bkAddD(open, 1);
   if (open > lastDay) open = firstDay;
   bk.month = bk.month && bk.month >= firstDay.slice(0, 7) && bk.month <= lastDay.slice(0, 7) ? bk.month : open.slice(0, 7);
 
@@ -1419,7 +1419,7 @@ async function loadSlots() {
       const p = $("#bkPicked"); p.hidden = false;
       p.textContent = "Selected: " + when + ", " + timeLbl(s.slot_start) + " to about " + timeLbl(s.slot_end);
     };
-    const am = list.filter((s) => Date.parse(s.slot_start) < Date.parse(perthIso(k, 12 * 60))), pm = list.filter((s) => !am.includes(s));
+    const am = list.filter((s) => Date.parse(s.slot_start) < Date.parse(bkIso(k, 12 * 60))), pm = list.filter((s) => !am.includes(s));
     const grp = (lbl, l) => l.length ? el("div", { class: "tgrp" }, el("span", { class: "tlbl muted small" }, lbl),
       el("div", { class: "stimes" }, ...l.map((s) => el("button", { type: "button", class: "slot", "aria-pressed": "false", onclick: (e) => pick(s, e.currentTarget) }, timeLbl(s.slot_start))))) : null;
     times.replaceChildren(el("div", { class: "tday" }, when),
@@ -1430,14 +1430,14 @@ async function loadSlots() {
     const [y, mo] = bk.month.split("-").map(Number);
     const first = `${bk.month}-01`, dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
     const title = new Date(Date.UTC(y, mo - 1, 15)).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
-    const prevM = ymd(new Date(Date.UTC(y, mo - 2, 1))).slice(0, 7), nextM = ymd(new Date(Date.UTC(y, mo, 1))).slice(0, 7);
+    const prevM = bkYmd(new Date(Date.UTC(y, mo - 2, 1))).slice(0, 7), nextM = bkYmd(new Date(Date.UTC(y, mo, 1))).slice(0, 7);
     const canPrev = prevM >= firstDay.slice(0, 7), canNext = nextM <= lastDay.slice(0, 7);
     const cells = [];
-    let lead = dowOf(first) - 1; if (lead < 0 || lead > 4) lead = 0;   // month starts on a weekend → first cell is Monday
+    let lead = bkDow(first) - 1; if (lead < 0 || lead > 4) lead = 0;   // month starts on a weekend → first cell is Monday
     for (let i = 0; i < lead; i++) cells.push(el("span", { class: "cday blank" }));
     let freeDays = 0;
     for (let d = 1; d <= dim; d++) {
-      const k = `${bk.month}-${String(d).padStart(2, "0")}`, dw = dowOf(k);
+      const k = `${bk.month}-${String(d).padStart(2, "0")}`, dw = bkDow(k);
       if (dw === 0 || dw === 6) continue;
       const n = freeOn(k).length, past = k < firstDay || k > lastDay;
       if (n) freeDays++;
