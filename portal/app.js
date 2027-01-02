@@ -220,15 +220,16 @@ function renderMachines() {
     (!q || [m.brand, m.model, m.serial, m.site, m.location, m.sub_category, cnm(m.client_id), machineName(m)].some((v) => norm(v).includes(q))));
   const filtered = !!(q || fc || fb || fm);
   $("#mfClear").hidden = !filtered;
-  $("#mfCount").textContent = filtered ? list.length + " of " + state.machines.length + " machines" : state.machines.length + " machines";
+  $("#mfCount").textContent = filtered ? list.length + " of " + state.machines.length + " machines" : "";   // the total is in the header chips
   $("#clientTitle").textContent = state.staff ? "Assets" : isSupervisor() ? supName() + (isVendorOnly() ? " jobs" : " fleet") : state.clients.length === 1 ? state.clients[0].name : "My machines";
 
   const counts = { over: 0, soon: 0, ok: 0 };
   for (const m of state.machines) { const s = pmStatus(m).cls; if (s in counts) counts[s]++; }
+  const chip = (n, l, cls) => el("span", { class: "stat" + (n && cls ? " " + cls : "") }, el("b", { class: "n" }, n), " ", el("span", { class: "l" }, l));
   $("#stats").replaceChildren(...[
-    el("div", { class: "stat" }, el("div", { class: "n" }, state.machines.length), el("div", { class: "l" }, "Machines")),
-    state.hideSchedule ? null : el("div", { class: "stat" }, el("div", { class: "n" }, counts.over), el("div", { class: "l" }, "Service overdue")),
-    state.hideSchedule ? null : el("div", { class: "stat" }, el("div", { class: "n" }, counts.soon), el("div", { class: "l" }, "Due in the next 30 days"))
+    chip(state.machines.length, state.machines.length === 1 ? "machine" : "machines"),
+    state.hideSchedule ? null : chip(counts.over, "service overdue", "over"),
+    state.hideSchedule ? null : chip(counts.soon, "due in 30 days", "soon")
   ].filter(Boolean));
 
   const box = $("#machineList");
@@ -236,7 +237,7 @@ function renderMachines() {
   const xh = $("#exportHost"); if (xh && !xh.firstChild && state.machines.length) xh.append(exportMenu());
   renderOpenJobs();
   let pa = $("#portalActivity");
-  if (state.staff) { if (!pa) { pa = el("div", { id: "portalActivity" }, portalActivityCard()); $("#stats").after(pa); } }
+  if (state.staff) { if (!pa) { pa = el("div", { id: "portalActivity" }, portalActivityCard()); $("#openJobs").before(pa); } }
   else if (pa) pa.remove();
   if (!state.machines.length) {
     box.replaceChildren(el("div", { class: "card empty" },
