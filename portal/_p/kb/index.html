@@ -53,6 +53,14 @@ h2.sec::after{content:"";flex:1;height:3px;background:var(--gold)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .card h3{margin:0;font-family:var(--font-display);font-size:19px;font-weight:700}
+.card h3{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.ki{position:relative;flex:none;width:20px;height:20px;border-radius:50%;border:1px solid var(--line);color:var(--muted);font:italic 700 12px/18px Georgia,serif;text-align:center;cursor:help;text-transform:none;letter-spacing:0;margin-top:2px}
+.ki:hover,.ki:focus{border-color:var(--gold);color:var(--gold);outline:none}
+.ki .kt{position:absolute;right:-4px;top:calc(100% + 8px);width:min(340px,80vw);padding:10px 12px;border-radius:6px;background:var(--fg);color:var(--bg);font:400 13px/1.45 var(--font-body);text-align:left;white-space:pre-line;box-shadow:0 6px 20px rgba(0,0,0,.3);opacity:0;visibility:hidden;transition:opacity .12s;z-index:30;pointer-events:none}
+.ki:hover .kt,.ki:focus .kt{opacity:1;visibility:visible}
+.card:hover,.card:focus-within{position:relative;z-index:5}
+#detail .dh h3{display:flex;align-items:center;gap:10px}
+#detail .dh .ki{border-color:#555;color:#ddd}
 .card .sub{font-size:12px;color:var(--muted);margin-top:-6px}
 .spec{font:500 12px var(--font-body);color:var(--muted);margin-top:-6px;padding-left:8px;border-left:3px solid var(--gold);font-variant-numeric:tabular-nums}
 .inkpc{margin:-2px 0 0;font-size:12px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px}
@@ -154,8 +162,6 @@ footer a{color:var(--fg)}
   </section>
 
   <section id="mimaki"><h2 class="sec">Mimaki</h2>
-    <p class="lede">Links go to Mimaki Australia. Each model has its operation manuals page and a download page with printer drivers, utilities and the RasterLink device profiles for your ink set. Firmware for the JV/CJV300 and 150 series is updated through Mimaki's updater; we can apply it for you at your next service.</p>
-    <p class="note" style="margin:-6px 0 12px">Print widths and speeds are the manufacturer's published figures; speeds are the fastest mode and real-world output is lower. The default ink set is the ink line and head layout the machine is shipped with, from Mimaki's installation guides; using it needs no change to the ink system. Any other ink set needs the ink paths changed by a technician. No Mimaki printer has Wi-Fi, and RasterLink runs on Windows only, so Mac users need a Windows PC for the RIP.</p>
     <div class="grid" id="g-mimaki"></div></section>
 
   <section id="mutoh"><h2 class="sec">Mutoh</h2>
@@ -277,13 +283,15 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const money=n=>"$"+n.toLocaleString("en-AU",{minimumFractionDigits:2,maximumFractionDigits:2});
 const linkList=l=>`<ul class="links">${l.map(([t,u,k])=>`<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}<span class="k">${esc(k)}</span></a></li>`).join("")}</ul>`;
 const CMY={C:"Cyan",M:"Magenta",Y:"Yellow"};
+const MIMAKI_TIP="Links go to Mimaki Australia. Each model has its operation manuals page and a download page with printer drivers, utilities and the RasterLink device profiles for your ink set. Firmware for the JV/CJV300 and 150 series is updated through Mimaki's updater; we can apply it for you at your next service.\n\nPrint widths and speeds are the manufacturer's published figures; speeds are the fastest mode and real-world output is lower. The default ink set is the ink line and head layout the machine is shipped with, from Mimaki's installation guides; using it needs no change to the ink system. Any other ink set needs the ink paths changed by a technician. No Mimaki printer has Wi-Fi, and RasterLink runs on Windows only, so Mac users need a Windows PC for the RIP.";
+const infoI=m=>m.b==="mimaki"?`<span class="ki" tabindex="0" role="note" aria-label="${esc(MIMAKI_TIP)}">i<span class="kt">${esc(MIMAKI_TIP)}</span></span>`:"";
 function card(m){
-  return `<div class="card"><h3>${esc(m.n)}</h3><div class="sub">${esc(m.s)}</div>${m.sp?`<div class="spec">${esc(m.sp).split(" · ").map(s=>s[0].toUpperCase()+s.slice(1)).join("<br>")}</div>`:""}${inkPc(m)}${linkList(m.l)}<button type="button" class="mbtn" data-m="${esc(m.n)}">Details</button></div>`;
+  return `<div class="card"><h3>${esc(m.n)}${infoI(m)}</h3><div class="sub">${esc(m.s)}</div>${m.sp?`<div class="spec">${esc(m.sp).split(" · ").map(s=>s[0].toUpperCase()+s.slice(1)).join("<br>")}</div>`:""}${inkPc(m)}${linkList(m.l)}<button type="button" class="mbtn" data-m="${esc(m.n)}">Details</button></div>`;
 }
 function showDetail(name){
   const m=ALL.find(x=>x.n===name); if(!m) return;
   const d=document.getElementById("detail");
-  d.innerHTML=`<div class="dh"><div><div class="brandtag">${esc(BRAND[m.b])} · ${esc(m.s)}</div><h3>${esc(m.n)}</h3>${m.sp?`<div class="dspec">${esc(m.sp)}</div>`:""}${m.hd?`<div class="dspec">Print heads: ${esc(m.hd)}</div>`:""}${m.th?`<div class="dspec">Max media thickness: ${esc(m.th)}</div>`:""}${m.ink?`<div class="dspec">Default ink set: ${esc(m.ink)}</div>`:""}${m.pc?`<div class="dspec">PC connection: ${esc(m.pc)}</div>`:""}</div><button type="button" id="dclose">Close</button></div>
+  d.innerHTML=`<div class="dh"><div><div class="brandtag">${esc(BRAND[m.b])} · ${esc(m.s)}</div><h3>${esc(m.n)}${infoI(m)}</h3>${m.sp?`<div class="dspec">${esc(m.sp)}</div>`:""}${m.hd?`<div class="dspec">Print heads: ${esc(m.hd)}</div>`:""}${m.th?`<div class="dspec">Max media thickness: ${esc(m.th)}</div>`:""}${m.ink?`<div class="dspec">Default ink set: ${esc(m.ink)}</div>`:""}${m.pc?`<div class="dspec">PC connection: ${esc(m.pc)}</div>`:""}</div><button type="button" id="dclose">Close</button></div>
   <div class="dbody" style="grid-template-columns:minmax(0,1fr)"><div><h4>Downloads &amp; guides</h4>${linkList(m.l)}<p class="note" style="margin-top:10px">Need more information? Email hello@highwaydigital.com.au. Parts and consumables for this model are in the <a href="../catalogue/">Parts Catalogue</a>.</p></div></div>`;
   d.hidden=false;
   document.getElementById("dclose").onclick=()=>{d.hidden=true;};
