@@ -430,3 +430,10 @@ dialog.confirm-dlg .cf-btns{display:flex;gap:10px;justify-content:flex-end;flex-
 .mfilter .mfacts .btn{white-space:nowrap}
 .mfilter .mfacts .btn.primary{padding:8px 16px}
 @media (max-width:560px){.mfilter .mfacts{margin-left:0;flex:1 1 100%}.mfilter .mfacts .btn.primary{flex:1}}
+@media (min-width:900px){
+  .mfilter{flex-wrap:nowrap}
+  .mfilter .msearch{flex:1 1 160px;min-width:140px}
+  .mfilter select{flex:0 1 160px;min-width:96px}
+  .mfilter .mfacts{flex:0 0 auto;flex-wrap:nowrap}
+  .mfilter #mfCount{white-space:nowrap}
+}
