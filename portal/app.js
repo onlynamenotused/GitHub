@@ -247,7 +247,7 @@ function renderMachines() {
   }
   if (!list.length) { $("#machineHint").hidden = true; box.replaceChildren(el("div", { class: "empty" }, "No machines match that search.")); return; }
   renderBilling();
-  $("#machineHint").hidden = false;
+  $("#machineHint").hidden = true;   // the hint now lives in the (i) on each machine card
   let qb = $("#quoteBar");
   if (!qb) { qb = el("div", { id: "quoteBar", class: "quotebar" }); $("#machineHint").before(qb); }
   qb.hidden = !(canQuote() && state.machines.some(isOwnMachine));
@@ -261,8 +261,10 @@ function renderMachines() {
   if (!qb.hidden) qb.replaceChildren(
     el("span", {}, el("b", {}, "Get a service quote"), " for your machines' service and PM parts, emailed to you straight away:"),
     el("span", { class: "qbtns" }, el("a", { class: "btn small primary", href: "#quote/annual" }, "Annual service"), el("a", { class: "btn small", href: "#quote/six" }, "6-month service")));
-  if (state.staff) $("#machineHint").textContent = "Tap a machine to see its details, service history and files.";
-  else if (isVendorOnly()) $("#machineHint").replaceChildren(el("b", {}, "Tap a machine"), " to see its details and service history. Press ", el("b", {}, "Book"), " to book a service or log a job for it.");
+  const tipFor = (m) => state.staff ? "Tap a machine to see its details, service history and files."
+    : (isVendorOnly() && !isOwnMachine(m)) ? "Tap a machine to see its details and service history."
+    : isVendorOnly() ? "Tap a machine to see its details and service history. Press Book to book a service or log a job for it."
+    : "Tap a machine to see its details, service history, manuals and parts. Press Book to book a service or log a job for it, or Quote me to get a service quote emailed to you straight away (tick more machines to service them on one callout).";
   box.replaceChildren(...list.map((m) => {
     const s = pmStatus(m);
     return el("button", { class: "mcard", onclick: () => (location.hash = "#machine/" + encodeURIComponent(m.id)) },
@@ -276,6 +278,9 @@ function renderMachines() {
       filesFor(m).length ? el("span", { class: "muted small" }, "📄 " + filesFor(m).length + " parameter/log file" + (filesFor(m).length > 1 ? "s" : "")) : null,
       state.staff || (isVendorOnly() && !isOwnMachine(m)) ? null : el("span", { class: "mbook", role: "link", title: "Book a service or log a job for this machine",
         onclick: (e) => { e.stopPropagation(); location.hash = "#book/" + encodeURIComponent(m.id); } }, "Book"),
+      el("span", { class: "minfo", role: "note", tabindex: 0, "aria-label": tipFor(m), "data-tip": tipFor(m),
+        onclick: (e) => { e.stopPropagation(); e.preventDefault(); e.currentTarget.focus(); },
+        onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); } } }, "i"),
       isOwnMachine(m) ? el("span", { class: "mquote", role: "button", tabindex: 0, title: kitFor(m) ? "Get a quote for this machine's service and PM parts, emailed to you now" : "Get a quote for a service visit, emailed to you now",
         onclick: (e) => { e.stopPropagation(); openServiceQuote(m.id); },
         onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openServiceQuote(m.id); } } }, "Quote me") : null

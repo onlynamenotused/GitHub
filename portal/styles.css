@@ -400,3 +400,11 @@ dialog.confirm-dlg .cf-btns{display:flex;gap:10px;justify-content:flex-end;flex-
 .tktbl .tkrow{cursor:pointer}
 .tktbl .tkrow:hover td,.tktbl .tkrow:focus td{background:rgba(127,127,127,.08)}
 .tktbl td{vertical-align:top}
+
+/* (i) help on each machine card: hover (or tap) to read how the card works */
+.mcard .minfo{position:absolute;right:12px;bottom:10px;width:20px;height:20px;border-radius:50%;border:1px solid var(--line);color:var(--muted);font:italic 700 12px/18px Georgia,serif;text-align:center;cursor:help;background:var(--surface)}
+.mcard .minfo:hover,.mcard .minfo:focus-visible,.mcard .minfo:focus{border-color:var(--accent);color:var(--accent);outline:none}
+.mcard .minfo::after{content:attr(data-tip);position:absolute;right:-4px;bottom:calc(100% + 8px);width:min(280px,78vw);padding:10px 12px;border-radius:8px;background:var(--fg);color:var(--bg);font:400 13px/1.45 var(--body);text-align:left;box-shadow:0 6px 20px rgba(0,0,0,.25);opacity:0;visibility:hidden;transition:opacity .12s;z-index:20;pointer-events:none;white-space:normal}
+.mcard .minfo:hover::after,.mcard .minfo:focus::after{opacity:1;visibility:visible}
+.mcard:hover,.mcard:focus-within{z-index:5}
+.mcard{padding-bottom:34px}
